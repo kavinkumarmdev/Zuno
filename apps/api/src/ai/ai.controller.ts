@@ -1,10 +1,16 @@
 import { Controller, Post, Get, Body } from '@nestjs/common';
+import { IsString, IsNotEmpty, IsOptional } from 'class-validator';
 import { AiService } from './ai.service';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { JwtPayload } from '@zuno/shared-types';
 
 export class ChatMessageDto {
+  @IsString()
+  @IsNotEmpty({ message: 'Please enter a message or question for Zuno AI.' })
   message!: string;
+
+  @IsOptional()
+  @IsString()
   conversationId?: string;
 }
 

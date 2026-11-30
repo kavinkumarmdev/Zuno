@@ -89,6 +89,20 @@ export class HrService {
       return emp;
     }
 
+    // Ensure parent tenant exists to prevent P2003 foreign key violation
+    const existingTenant = await this.prisma.tenant.findUnique({ where: { id: tenantId } }).catch(() => null);
+    if (!existingTenant) {
+      await this.prisma.tenant.create({
+        data: {
+          id: tenantId,
+          code: `T-${tenantId.slice(0, 6).toUpperCase()}`,
+          name: 'Workspace Tenant',
+          plan: 'PRO_SAAS',
+          status: 'ACTIVE',
+        },
+      }).catch(() => null);
+    }
+
     let departmentId: string | null = null;
     if (data.departmentName) {
       let dept = await this.prisma.department.findFirst({
@@ -111,7 +125,7 @@ export class HrService {
         tenantId,
         departmentId,
         employeeCode: empCode,
-        firstName: data.firstName,
+        firstName: data.firstName || 'Employee',
         lastName: data.lastName || '',
         email: data.email || `${(data.firstName || 'emp').toLowerCase()}@company.com`,
         phone: data.phone || null,
@@ -119,10 +133,10 @@ export class HrService {
         salary: data.salary ? Number(data.salary) : 50000,
         address: data.address || null,
         experienceYears: data.experienceYears ? Number(data.experienceYears) : null,
-        skills: data.skills || null,
-        education: data.education || null,
-        workHistory: data.workHistory || null,
-        certifications: data.certifications || null,
+        skills: data.skills || undefined,
+        education: data.education || undefined,
+        workHistory: data.workHistory || undefined,
+        certifications: data.certifications || undefined,
         linkedinUrl: data.linkedinUrl || null,
         resumeSummary: data.resumeSummary || null,
         resumeRawText: data.resumeRawText || null,

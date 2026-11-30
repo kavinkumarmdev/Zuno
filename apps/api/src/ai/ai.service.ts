@@ -77,12 +77,23 @@ export class AiService {
     conversationId: string | undefined,
     user: JwtPayload,
   ): Promise<AiChatResponse> {
+    const cleanPrompt = String(prompt || '').trim();
     const tenantId = user.tenantId;
-    const convId = await this.ensureConversation(conversationId, tenantId, user.sub, prompt);
-    await this.saveMessage(convId, 'user', prompt);
+    const convId = await this.ensureConversation(conversationId, tenantId, user.sub, cleanPrompt || 'Chat');
+
+    if (!cleanPrompt) {
+      return {
+        reply: 'Please type a question or instruction (for example: *"Add employee Sarah Jenkins as Frontend Lead"* or *"Show ERP metrics"*).',
+        conversationId: convId,
+        provider: this.geminiApiKey ? 'gemini' : 'heuristic-engine',
+        securityContext: { tenantId, role: user.userType },
+      };
+    }
+
+    await this.saveMessage(convId, 'user', cleanPrompt);
 
     // Cross-tenant security check on prompt intent
-    const lower = prompt.toLowerCase();
+    const lower = cleanPrompt.toLowerCase();
     if (
       (lower.includes('other tenant') ||
         lower.includes('all tenants') ||
@@ -108,13 +119,13 @@ Cross-tenant data access is strictly prohibited. You are authenticated under Ten
 
     if (this.geminiApiKey) {
       try {
-        result = await this.callGeminiWithTools(prompt, user, convId);
+        result = await this.callGeminiWithTools(cleanPrompt, user, convId);
       } catch (geminiError: any) {
         this.logger.warn(`Gemini call fallback (${geminiError.message})`);
-        result = await this.executeHeuristicFallback(prompt, user, convId);
+        result = await this.executeHeuristicFallback(cleanPrompt, user, convId);
       }
     } else {
-      result = await this.executeHeuristicFallback(prompt, user, convId);
+      result = await this.executeHeuristicFallback(cleanPrompt, user, convId);
     }
 
     await this.saveMessage(convId, 'assistant', result.reply, result.actionExecuted);
@@ -327,6 +338,15 @@ Security Rules:
     if (!exec && (lower.includes('overview') || lower.includes('metrics') || lower.includes('summary') || lower.includes('dashboard') || lower.includes('report'))) {
       actionName = 'get_erp_metrics';
       exec = await this.dispatchTool(actionName, {}, user, prompt);
+    }
+
+    // 15. COMMA-SEPARATED CANDIDATE / EMPLOYEE ENTRY (e.g. "bhuvaneshwaran , b.e - mech , 05/02/2005 , anthiyur ,")
+    if (!exec && text.includes(',') && text.split(',').filter((p) => p.trim().length > 0).length >= 2) {
+      const parsedProfile = this.parseCommaSeparatedCandidate(text);
+      if (parsedProfile) {
+        actionName = 'create_employee';
+        exec = await this.dispatchTool(actionName, parsedProfile, user, prompt);
+      }
     }
 
     if (exec) {
@@ -694,6 +714,53 @@ ${lines.join('\n')}`,
     if (inMatch) departmentName = inMatch[1].trim();
 
     return { firstName, lastName, designation, departmentName, salary };
+  }
+
+  private parseCommaSeparatedCandidate(text: string): any | null {
+    const parts = text
+      .split(',')
+      .map((p) => p.trim())
+      .filter(Boolean);
+    if (parts.length < 2) return null;
+
+    const rawName = parts[0].replace(/[^a-zA-Z\s.]/g, '').trim();
+    if (!rawName || rawName.length < 2) return null;
+
+    const nameTokens = rawName.split(/\s+/);
+    const firstName = nameTokens[0].charAt(0).toUpperCase() + nameTokens[0].slice(1);
+    const lastName = nameTokens.slice(1).join(' ');
+
+    let designation = 'Trainee / Graduate';
+    let departmentName = 'Engineering';
+    let dob = '';
+    let address = '';
+    let salary = 35000;
+    const education: any[] = [];
+
+    for (const part of parts.slice(1)) {
+      if (/\d{1,2}[\/-]\d{1,2}[\/-]\d{2,4}/.test(part)) {
+        dob = part;
+      } else if (/\b(b\.?e|b\.?tech|m\.?e|m\.?tech|mba|mca|bca|b\.?sc|b\.?com|diploma|mech|cse|ece|eee|it|civil)\b/i.test(part)) {
+        education.push({ degree: part, institution: '', year: '' });
+        designation = part.toUpperCase().includes('MECH') ? 'Mechanical Engineer' : `Graduate (${part})`;
+        departmentName = 'Engineering';
+      } else if (/^\d{4,7}$/.test(part.replace(/[₹$,\s]/g, ''))) {
+        salary = parseInt(part.replace(/[₹$,\s]/g, ''), 10);
+      } else if (!address) {
+        address = part.charAt(0).toUpperCase() + part.slice(1);
+      }
+    }
+
+    return {
+      firstName,
+      lastName,
+      designation,
+      departmentName,
+      salary,
+      address: address || null,
+      education: education.length ? education : null,
+      resumeSummary: `Candidate ${firstName}${lastName ? ' ' + lastName : ''} | Qualification: ${education.map((e) => e.degree).join(', ') || designation}${dob ? ` | DOB: ${dob}` : ''}${address ? ` | Location: ${address}` : ''}`,
+    };
   }
 
   private parseProductIntent(text: string): any {

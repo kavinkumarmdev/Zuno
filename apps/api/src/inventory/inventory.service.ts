@@ -89,6 +89,19 @@ export class InventoryService {
       return item;
     }
 
+    const existingTenant = await this.prisma.tenant.findUnique({ where: { id: tenantId } }).catch(() => null);
+    if (!existingTenant) {
+      await this.prisma.tenant.create({
+        data: {
+          id: tenantId,
+          code: `T-${tenantId.slice(0, 6).toUpperCase()}`,
+          name: 'Workspace Tenant',
+          plan: 'PRO_SAAS',
+          status: 'ACTIVE',
+        },
+      }).catch(() => null);
+    }
+
     let categoryId: string | null = null;
     if (data.categoryName) {
       let cat = await this.prisma.category.findFirst({
