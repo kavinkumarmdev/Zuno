@@ -42,6 +42,9 @@ export enum UserType {
   OWNER = 'OWNER',
   ADMIN = 'ADMIN',
   MANAGER = 'MANAGER',
+  HR_MANAGER = 'HR_MANAGER',
+  INVENTORY_MANAGER = 'INVENTORY_MANAGER',
+  FINANCE_MANAGER = 'FINANCE_MANAGER',
   EMPLOYEE = 'EMPLOYEE'
 }
 
@@ -54,7 +57,8 @@ export enum UserStatus {
 
 export interface JwtPayload {
   sub: UUID;              // User ID
-  tenantId: UUID;         // Tenant ID
+  tenantId: UUID;         // Tenant ID (Strict Isolation Boundary)
+  employeeId?: UUID;      // Linked Employee ID (for self-service attendance/payslips)
   companyId?: UUID;       // Active company ID
   branchId?: UUID;        // Active branch ID
   email: string;
@@ -69,6 +73,7 @@ export interface AuthSessionResponse {
   user: {
     id: UUID;
     tenantId: UUID;
+    employeeId?: UUID;
     username: string;
     fullName: string;
     email: string;

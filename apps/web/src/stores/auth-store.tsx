@@ -29,6 +29,7 @@ interface AuthContextType {
   switchCompany: (companyId: string) => void;
   switchBranch: (branchId: string) => void;
   addCompany: (comp: any) => void;
+  switchRole: (role: string) => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -38,6 +39,7 @@ const DEFAULT_DEMO_SESSION: AuthSessionResponse = {
   user: {
     id: '60000000-0000-0000-0000-000000000001',
     tenantId: '30000000-0000-0000-0000-000000000001',
+    employeeId: '70000000-0000-0000-0000-000000000001',
     username: 'Kavin',
     fullName: 'Kavin',
     email: 'kavin@zuno.com',
@@ -83,7 +85,7 @@ const DEFAULT_DEMO_SESSION: AuthSessionResponse = {
   ],
   permissions: ['*'],
   accessToken:
-    'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI2MDAwMDAwMC0wMDAwLTAwMDAtMDAwMC0wMDAwMDAwMDAwMDEiLCJ0ZW5hbnRJZCI6IjMwMDAwMDAwLTAwMDAtMDAwMC0wMDAwLTAwMDAwMDAwMDAwMSIsInVzZXJuYW1lIjoiS2F2aW4iLCJlbWFpbCI6ImthdmluQHp1bm8uY29tIiwidXNlclR5cGUiOiJPV05FUiIsInBlcm1pc3Npb25zIjpbIioiXSwiaWF0IjoxNzkzODgyMDk5LCJleHAiOjE4MjU0MTgwOTl9.t2ZgrcPrYUN0O2DV_mYdFGG0P0C2SnOqmjcTqWgX6NY',
+    'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI2MDAwMDAwMC0wMDAwLTAwMDAtMDAwMC0wMDAwMDAwMDAwMDEiLCJ0ZW5hbnRJZCI6IjMwMDAwMDAwLTAwMDAtMDAwMC0wMDAwLTAwMDAwMDAwMDAwMSIsImVtcGxveWVlSWQiOiI3MDAwMDAwMC0wMDAwLTAwMDAtMDAwMC0wMDAwMDAwMDAwMDEiLCJ1c2VybmFtZSI6IkthdmluIiwiZW1haWwiOiJrYXZpbkB6dW5vLmNvbSIsInVzZXJUeXBlIjoiT1dORVIiLCJyb2xlcyI6WyJPV05FUiJdLCJwZXJtaXNzaW9ucyI6WyIqIl0sImlhdCI6MTc5NjAyNzUyOCwiZXhwIjoxNzk4NjE5NTI4fQ.U_4TchaY0PKBnPD7UHyBPRESZBzjfTgBjP1bk2r8Zxw',
   refreshToken: 'demo_jwt_refresh_token_zuno_2026',
   expiresIn: 3600,
 };
@@ -99,11 +101,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       try {
         const parsed = JSON.parse(saved);
         if (parsed && parsed.user) {
-          // If legacy cached session was Rajesh Sharma / Acme, sanitize to Kavin
+          // Upgrade legacy unsigned/old demo tokens cleanly
           if (
             parsed.user.username === 'admin' ||
             parsed.user.fullName === 'Rajesh Sharma' ||
-            parsed.user.email === 'admin@acme.com'
+            parsed.user.email === 'admin@acme.com' ||
+            parsed.accessToken?.includes('t2ZgrcPrYUN0O2DV')
           ) {
             localStorage.setItem('zuno_auth_session', JSON.stringify(DEFAULT_DEMO_SESSION));
             return DEFAULT_DEMO_SESSION;
@@ -699,6 +702,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     });
   };
 
+  const switchRole = async (role: string) => {
+    try {
+      const res: any = await apiClient.post('/auth/switch-role', { role });
+      const data = res?.data || res;
+      if (data?.accessToken && data?.user) {
+        setSession(data);
+        return;
+      }
+    } catch {}
+  };
+
   return (
     <AuthContext.Provider
       value={{
@@ -721,6 +735,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         switchCompany,
         switchBranch,
         addCompany,
+        switchRole,
       }}
     >
       {children}

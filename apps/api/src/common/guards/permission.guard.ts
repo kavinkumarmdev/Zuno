@@ -1,42 +1,55 @@
-import { Injectable, CanActivate, ExecutionContext, ForbiddenException } from '@nestjs/common';
+import {
+  Injectable,
+  CanActivate,
+  ExecutionContext,
+  ForbiddenException,
+} from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { PERMISSIONS_KEY } from '../decorators/require-permission.decorator';
 import { JwtPayload, UserType } from '@zuno/shared-types';
+import { hasRolePermission } from '../rbac/role-permissions';
 
 @Injectable()
 export class PermissionGuard implements CanActivate {
   constructor(private reflector: Reflector) {}
 
   canActivate(context: ExecutionContext): boolean {
-    const requiredPermissions = this.reflector.getAllAndOverride<string[]>(PERMISSIONS_KEY, [
-      context.getHandler(),
-      context.getClass(),
-    ]);
+    const requiredPermissions = this.reflector.getAllAndOverride<string[]>(
+      PERMISSIONS_KEY,
+      [context.getHandler(), context.getClass()],
+    );
 
     if (!requiredPermissions || requiredPermissions.length === 0) {
       return true;
     }
 
-    const { user } = context.switchToHttp().getRequest<{ user: JwtPayload }>();
+    const { user } = context
+      .switchToHttp()
+      .getRequest<{ user: JwtPayload }>();
     if (!user) {
-      throw new ForbiddenException('User context missing');
+      throw new ForbiddenException('User authentication context missing');
     }
 
-    // Tenant owners and super admins have unrestricted permission
-    if (user.userType === UserType.OWNER || user.isPlatformAdmin) {
+    if (
+      user.userType === UserType.OWNER ||
+      user.userType === UserType.ADMIN ||
+      user.isPlatformAdmin
+    ) {
       return true;
     }
 
-    const userPermissions = new Set(user.permissions || []);
-    const hasPermission = requiredPermissions.every(permission => userPermissions.has(permission));
+    const allowed = hasRolePermission(
+      user.userType,
+      user.permissions,
+      requiredPermissions,
+    );
 
-    if (!hasPermission) {
+    if (!allowed) {
       throw new ForbiddenException(
-        `Access denied. Missing required permission(s): ${requiredPermissions.join(', ')}`
+        `Access denied for role ${user.userType}. Required permission(s): ${requiredPermissions.join(', ')}`,
       );
     }
 
     return true;
   }
 }
-

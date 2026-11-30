@@ -1,9 +1,9 @@
 import { Controller, Post, Body, Req, UseGuards, Get, HttpCode, HttpStatus, BadRequestException } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse as SwaggerApiResponse } from '@nestjs/swagger';
-import { AuthService } from './auth.service';
+import { AuthService, CreateTenantUserDto } from './auth.service';
 import { LoginDto, RefreshTokenDto } from './dto/login.dto';
 import { RegisterTenantDto } from './dto/register-tenant.dto';
-import { Public } from '../common/decorators/require-permission.decorator';
+import { Public, RequirePermission } from '../common/decorators/require-permission.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { JwtPayload } from '@zuno/shared-types';
 import { Request } from 'express';
@@ -148,6 +148,7 @@ export class AuthController {
       user: {
         id: user.sub,
         tenantId: user.tenantId,
+        employeeId: user.employeeId,
         username: user.username,
         email: user.email,
         userType: user.userType,
@@ -157,6 +158,33 @@ export class AuthController {
       activeCompanyId: user.companyId,
       activeBranchId: user.branchId
     };
+  }
+
+  @Get('users')
+  @RequirePermission('hr:read')
+  @ApiOperation({ summary: 'List all users strictly inside the authenticated tenant' })
+  async listUsers(@CurrentUser() user: JwtPayload) {
+    return this.authService.listTenantUsers(user.tenantId);
+  }
+
+  @Post('users')
+  @RequirePermission('hr:write')
+  @ApiOperation({ summary: 'Admin registers a new user/employee with role & optional mobile face biometrics' })
+  async createUser(@CurrentUser() user: JwtPayload, @Body() body: CreateTenantUserDto) {
+    if (!body?.email || !body?.fullName || !body?.password) {
+      throw new BadRequestException('Full name, email, and password are required.');
+    }
+    return this.authService.registerTenantUser(user.tenantId, user.userType, body);
+  }
+
+  @Post('switch-role')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Admin previews a specific role strictly within their own tenant' })
+  async switchRole(@CurrentUser() user: JwtPayload, @Body() body: { role: string }) {
+    if (!body?.role) {
+      throw new BadRequestException('Target role is required');
+    }
+    return this.authService.issueRolePreviewSession(user, body.role);
   }
 }
 

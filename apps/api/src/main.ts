@@ -83,8 +83,8 @@ async function bootstrap() {
   // Direct root endpoints matching user specification
   const express = require('express');
   const server = app.getHttpAdapter().getInstance();
-  server.use(express.json());
-  server.use(express.urlencoded({ extended: true }));
+  server.use(express.json({ limit: '15mb' }));
+  server.use(express.urlencoded({ extended: true, limit: '15mb' }));
 
   // Root health / ping endpoint for Render, uptime monitors, and load balancers
   server.get('/', (req: any, res: any) => {

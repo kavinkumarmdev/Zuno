@@ -44,7 +44,7 @@ export class NeonPrismaService extends PrismaClient implements OnModuleInit, OnM
         `);
 
         if (!check || check.length === 0) {
-          this.logger.log('Database tables not yet initialized. Auto-applying 243 approved catalogue tables...');
+          this.logger.log('Database tables not yet initialized. Auto-applying clean AI-driven ERP & HR schema...');
           await this.applyInitialSchema();
         } else {
           this.logger.log('Verified Neon PostgreSQL database tables.');
@@ -60,21 +60,21 @@ export class NeonPrismaService extends PrismaClient implements OnModuleInit, OnM
 
   private async applyInitialSchema() {
     const candidatePaths = [
-      path.resolve(process.cwd(), 'database/main/migrations/001_initial_neon_243_tables.sql'),
-      path.resolve(process.cwd(), '../../database/main/migrations/001_initial_neon_243_tables.sql'),
-      path.resolve(__dirname, '../../../../database/main/migrations/001_initial_neon_243_tables.sql'),
+      path.resolve(process.cwd(), 'database/main/migrations/001_initial_ai_erp_schema.sql'),
+      path.resolve(process.cwd(), '../../database/main/migrations/001_initial_ai_erp_schema.sql'),
+      path.resolve(__dirname, '../../../../database/main/migrations/001_initial_ai_erp_schema.sql'),
     ];
     const sqlPath = candidatePaths.find((p) => fs.existsSync(p));
     if (sqlPath) {
       try {
         const sql = fs.readFileSync(sqlPath, 'utf-8');
         await this.$executeRawUnsafe(sql);
-        this.logger.log('✅ Successfully applied 243 approved catalogue tables to Neon PostgreSQL database!');
+        this.logger.log('✅ Successfully applied clean AI ERP & HR catalogue tables to database!');
       } catch (err: any) {
         this.logger.error(`Failed to apply initial database schema: ${err.message}`);
       }
     } else {
-      this.logger.warn('001_initial_neon_243_tables.sql migration file not found in search paths.');
+      this.logger.warn('001_initial_ai_erp_schema.sql migration file not found in search paths.');
     }
   }
 

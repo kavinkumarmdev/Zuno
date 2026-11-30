@@ -10,18 +10,18 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
     super({
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
       ignoreExpiration: false,
-      secretOrKey: configService.get<string>('JWT_SECRET') || 'dev_zuno_secret_super_key_32_chars_long_for_hs256!',
+      secretOrKey:
+        configService.get<string>('JWT_SECRET') ||
+        'dev_zuno_secret_super_key_32_chars_long_for_hs256!',
     });
   }
 
   async validate(payload: JwtPayload): Promise<JwtPayload> {
-    if (!payload || !payload.sub) {
-      throw new UnauthorizedException('Malformed token payload');
-    }
-    if (!payload.tenantId) {
-      payload.tenantId = '10000000-0000-0000-0000-000000000001';
+    if (!payload || !payload.sub || !payload.tenantId) {
+      throw new UnauthorizedException(
+        'Malformed authentication token: missing user or tenant boundary',
+      );
     }
     return payload;
   }
 }
-
