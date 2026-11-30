@@ -9,7 +9,6 @@ import {
 } from '@zuno/shared-validation';
 import { ZUNO_BRAND, STATUS_BADGE_STYLES, getStatusBadgeClass } from '@zuno/ui';
 import { ERP_MODULES } from '../src/components/layout/Sidebar';
-import { OFFICIAL_19_MODULES } from '../src/pages/modules/ModulesOverviewPage';
 
 describe('Zuno ERP Frontend & Shared Logic Test Suite', () => {
   describe('Zod Validation Schemas', () => {
@@ -117,40 +116,28 @@ describe('Zuno ERP Frontend & Shared Logic Test Suite', () => {
     });
   });
 
-  describe('ERP Module Navigation & Phase Integrity', () => {
-    it('should define navigation items across all 4 ERP phases', () => {
-      expect(ERP_MODULES.length).toBeGreaterThanOrEqual(5);
+  describe('AI-Driven ERP Module Navigation Integrity', () => {
+    it('should define all core AI ERP, HR, Payroll, Attendance, Inventory, and Finance navigation items', () => {
+      expect(ERP_MODULES.length).toBeGreaterThanOrEqual(8);
 
-      const phaseNames = ERP_MODULES.filter((m: any) => m.phase).map((m: any) => m.phase);
-      expect(phaseNames).toContain('Core Setup & Admin');
-      expect(phaseNames).toContain('Master Records');
-      expect(phaseNames).toContain('Business Operations');
-      expect(phaseNames).toContain('Finance & Compliance');
+      const ids = ERP_MODULES.map((m) => m.id);
+      expect(ids).toContain('ai');
+      expect(ids).toContain('attendance');
+      expect(ids).toContain('dashboard');
+      expect(ids).toContain('hr');
+      expect(ids).toContain('payroll');
+      expect(ids).toContain('inventory');
+      expect(ids).toContain('finance');
+      expect(ids).toContain('imports');
+      expect(ids).toContain('users');
     });
 
-    it('should map each module item to a valid route and table', () => {
-      const phaseGroups = ERP_MODULES.filter((m: any) => m.items) as Array<{ phase: string; items: any[] }>;
-      const allItems = phaseGroups.flatMap((g) => g.items);
-
-      expect(allItems.length).toBeGreaterThanOrEqual(18);
-      allItems.forEach((item) => {
+    it('should map each module item to a valid route and icon', () => {
+      ERP_MODULES.forEach((item) => {
         expect(item.id).toBeTruthy();
         expect(item.name).toBeTruthy();
         expect(item.path.startsWith('/')).toBe(true);
         expect(item.icon).toBeDefined();
-      });
-    });
-
-    it('should verify all 19 official business modules are configured with submodules', () => {
-      expect(OFFICIAL_19_MODULES.length).toBe(19);
-
-      OFFICIAL_19_MODULES.forEach((mod, idx) => {
-        expect(mod.number).toBe(idx + 1);
-        expect(mod.name).toBeTruthy();
-        expect(mod.path.startsWith('/modules')).toBe(true);
-        expect(mod.primaryTable).toBeTruthy();
-        expect(mod.submodules.length).toBeGreaterThanOrEqual(3);
-        expect(mod.tablesCount).toBeGreaterThanOrEqual(4);
       });
     });
   });

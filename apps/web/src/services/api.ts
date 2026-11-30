@@ -53,10 +53,15 @@ apiClient.interceptors.response.use(
             return axios(originalRequest);
           }
         } catch {
+          localStorage.removeItem('zuno_auth_session');
           localStorage.removeItem('zuno_access_token');
           localStorage.removeItem('zuno_refresh_token');
           window.location.href = '/login';
         }
+      } else if (typeof window !== 'undefined' && window.location.pathname !== '/login' && window.location.pathname !== '/register') {
+        localStorage.removeItem('zuno_auth_session');
+        localStorage.removeItem('zuno_access_token');
+        window.location.href = '/login';
       }
     }
 

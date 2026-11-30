@@ -29,5 +29,5 @@ COPY --from=builder /app/apps/api/package*.json ./apps/api/
 COPY --from=builder /app/database ./database
 
 EXPOSE 4000
-CMD ["node", "apps/api/dist/main"]
+CMD ["node", "apps/api/dist/apps/api/src/main.js"]
 

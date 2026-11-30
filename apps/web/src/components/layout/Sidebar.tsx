@@ -21,6 +21,18 @@ interface SidebarProps {
   onClose?: () => void;
 }
 
+export const ERP_MODULES = [
+  { id: 'ai', name: 'AI Copilot Center', path: '/ai', icon: Bot, highlight: true, badge: 'AI Core' },
+  { id: 'attendance', name: 'Mobile Attendance', path: '/attendance', icon: Smartphone, badge: 'Daily' },
+  { id: 'dashboard', name: 'Executive Dashboard', path: '/dashboard', icon: LayoutDashboard },
+  { id: 'hr', name: 'HR & Employees', path: '/hr', icon: Users },
+  { id: 'payroll', name: 'Payroll & Bonuses', path: '/payroll', icon: Calculator },
+  { id: 'inventory', name: 'Inventory & Stock', path: '/inventory', icon: Package },
+  { id: 'finance', name: 'Finance & Invoicing', path: '/finance', icon: Receipt },
+  { id: 'imports', name: 'Excel & Resume Import', path: '/imports', icon: FileSpreadsheet },
+  { id: 'users', name: 'Users & Biometrics', path: '/users', icon: ShieldCheck },
+];
+
 export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
   const { tenant, user } = useAuth();
   const role = (user?.userType || 'OWNER').toUpperCase();

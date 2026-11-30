@@ -115,7 +115,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
       } catch {}
     }
-    return DEFAULT_DEMO_SESSION;
+    // Auto-start demo session only on localhost; require explicit login/signup on public deployment
+    const isLocalHost =
+      typeof window !== 'undefined' &&
+      (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
+    return isLocalHost ? DEFAULT_DEMO_SESSION : null;
   });
   const [isLoading, setIsLoading] = useState(false);
 
