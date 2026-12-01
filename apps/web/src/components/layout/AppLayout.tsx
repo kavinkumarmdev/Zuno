@@ -30,7 +30,7 @@ export const AppLayout: React.FC = () => {
         <Header onToggleSidebar={() => setSidebarOpen((prev) => !prev)} />
 
         {/* Futuristic Breadcrumb & Live Telemetry Bar */}
-        <div className="bg-white/70 dark:bg-slate-900/70 backdrop-blur-md border-b border-slate-200/70 dark:border-slate-800/80 px-4 sm:px-6 py-2 flex items-center justify-between text-xs text-slate-500 overflow-x-auto scrollbar-none whitespace-nowrap">
+        <div className="shrink-0 bg-white/70 dark:bg-slate-900/70 backdrop-blur-md border-b border-slate-200/70 dark:border-slate-800/80 px-3 sm:px-6 py-2 flex items-center justify-between text-xs text-slate-500 overflow-x-auto scrollbar-none whitespace-nowrap">
           <div className="flex items-center">
             <Home className="w-3.5 h-3.5 mr-2 text-slate-400 dark:text-slate-500 shrink-0" />
             <span className="font-medium text-slate-600 dark:text-slate-400">Hub</span>
@@ -61,7 +61,7 @@ export const AppLayout: React.FC = () => {
         </div>
 
         {/* Dynamic Page Content Area */}
-        <main className="flex-1 overflow-y-auto p-3 sm:p-5 md:p-6 bg-slate-50/50 dark:bg-slate-950/80 bg-cyber-grid">
+        <main className="flex-1 min-h-0 flex flex-col overflow-y-auto p-2.5 sm:p-5 md:p-6 bg-slate-50/50 dark:bg-slate-950/80 bg-cyber-grid">
           <Outlet />
         </main>
       </div>

@@ -91,6 +91,17 @@ export class AiService {
       };
     }
 
+    // Prevent unedited sample template placeholders like [Full Name] from saving dummy data
+    const uneditedPlaceholders = cleanPrompt.match(/\[(Full Name|Designation|Department|Employee Name|Product Name|Customer Name|Quantity|Price|Amount)\]/gi);
+    if (uneditedPlaceholders && uneditedPlaceholders.length > 0) {
+      return {
+        reply: `✏️ Please replace the template placeholder(s) **${uneditedPlaceholders.join(', ')}** with your actual details before sending, so no sample/dummy data is saved to your database.`,
+        conversationId: convId,
+        provider: this.geminiApiKey ? 'gemini' : this.groqApiKey ? 'groq' : 'heuristic-engine',
+        securityContext: { tenantId, role: user.userType },
+      };
+    }
+
     const history = await this.getRecentMessages(convId);
     await this.saveMessage(convId, 'user', cleanPrompt);
 
@@ -1047,6 +1058,22 @@ ${lines.join('\n')}`,
       }
 
       case 'create_product': {
+        const existingProds = await this.inventoryService.getProducts(tenantId);
+        const dupProd = existingProds.find(
+          (p: any) => p.name?.trim().toLowerCase() === String(args.name || '').trim().toLowerCase(),
+        );
+        if (dupProd) {
+          return {
+            entity: 'Product',
+            entityId: dupProd.id,
+            summary: `Product ${dupProd.name} already exists (${dupProd.sku})`,
+            data: dupProd,
+            userMessage: `ℹ️ **Product Already Exists in Inventory:**
+- **Item**: ${dupProd.name} (\`${dupProd.sku}\`)
+- **Current Stock**: ${dupProd.quantity} ${dupProd.unit || 'PCS'} | **Price**: $${Number(dupProd.unitPrice).toFixed(2)}
+*(To change quantity, ask: "Restock ${dupProd.name} by 10" or "Sold 5 ${dupProd.name}".)*`,
+          };
+        }
         const prod = await this.inventoryService.createProduct(args, tenantId);
         await this.logAiAction(user, 'CREATE_PRODUCT', 'Product', prod.id, prompt, prod, 'SUCCESS');
         return {

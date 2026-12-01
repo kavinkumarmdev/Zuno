@@ -64,19 +64,19 @@ export const InventoryPage: React.FC = () => {
   const lowStockCount = products.filter((p) => p.status === 'LOW_STOCK' || p.quantity <= (p.minStockAlert || 5)).length;
 
   return (
-    <div className="p-6 max-w-7xl mx-auto space-y-6">
+    <div className="p-1 sm:p-2 max-w-7xl mx-auto space-y-5 w-full">
       {/* Header */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white flex items-center gap-2.5">
-            <Package className="w-6 h-6 text-indigo-600" />
+          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white flex items-center gap-2.5">
+            <Package className="w-6 h-6 text-indigo-600 shrink-0" />
             Inventory & Supply Chain
           </h1>
-          <p className="text-sm text-slate-500 dark:text-slate-400">
+          <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
             Real-time stock tracking, SKU management, restock alerts, and catalog valuation.
           </p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2">
           {lowStockCount > 0 && (
             <span className="flex items-center gap-1.5 px-3 py-1 text-xs font-semibold rounded-full bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
               <AlertTriangle className="w-3.5 h-3.5" />
@@ -90,23 +90,23 @@ export const InventoryPage: React.FC = () => {
       </div>
 
       {/* AI Inventory Bar */}
-      <div className="bg-gradient-to-r from-indigo-50 via-purple-50 to-pink-50 dark:from-slate-900 dark:via-indigo-950/30 dark:to-slate-900 border border-indigo-200/80 dark:border-indigo-900/40 rounded-2xl p-4 shadow-xs">
+      <div className="bg-gradient-to-r from-indigo-50 via-purple-50 to-pink-50 dark:from-slate-900 dark:via-indigo-950/30 dark:to-slate-900 border border-indigo-200/80 dark:border-indigo-900/40 rounded-2xl p-3.5 sm:p-4 shadow-xs">
         <div className="flex items-center gap-2 mb-2 text-xs font-bold uppercase tracking-wider text-indigo-700 dark:text-indigo-300">
-          <Sparkles className="w-4 h-4 text-indigo-600" />
+          <Sparkles className="w-4 h-4 text-indigo-600 shrink-0" />
           <span>AI Inventory Copilot (Add Products / Update Stock in Natural Language)</span>
         </div>
-        <form onSubmit={handleAiQuickAdd} className="flex gap-2">
+        <form onSubmit={handleAiQuickAdd} className="flex flex-col sm:flex-row gap-2">
           <input
             type="text"
             value={aiPrompt}
             onChange={(e) => setAiPrompt(e.target.value)}
             placeholder="Try: 'Add 60 Wireless Ergonomic Mice at $45 each' or 'Restock ThinkPad by 25 units'..."
-            className="flex-1 bg-white dark:bg-slate-900 border border-indigo-200 dark:border-slate-700 rounded-xl px-4 py-2 text-sm text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            className="flex-1 bg-white dark:bg-slate-900 border border-indigo-200 dark:border-slate-700 rounded-xl px-3.5 sm:px-4 py-2 text-xs sm:text-sm text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500"
           />
           <button
             type="submit"
             disabled={!aiPrompt.trim() || aiLoading}
-            className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white rounded-xl text-sm font-medium transition-colors shadow-xs shrink-0 flex items-center gap-1.5 cursor-pointer"
+            className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white rounded-xl text-xs sm:text-sm font-medium transition-colors shadow-xs shrink-0 flex items-center justify-center gap-1.5 cursor-pointer"
           >
             {aiLoading ? 'Saving...' : 'Execute AI'}
           </button>

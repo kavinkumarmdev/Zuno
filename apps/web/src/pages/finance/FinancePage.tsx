@@ -65,15 +65,15 @@ export const FinancePage: React.FC = () => {
   });
 
   return (
-    <div className="p-6 max-w-7xl mx-auto space-y-6">
+    <div className="p-1 sm:p-2 max-w-7xl mx-auto space-y-5 w-full">
       {/* Header */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white flex items-center gap-2.5">
-            <Receipt className="w-6 h-6 text-emerald-600" />
+          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white flex items-center gap-2.5">
+            <Receipt className="w-6 h-6 text-emerald-600 shrink-0" />
             Finance & Billing Management
           </h1>
-          <p className="text-sm text-slate-500 dark:text-slate-400">
+          <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
             Multi-tenant invoicing, customer billing, tax calculation, and revenue realization.
           </p>
         </div>
@@ -115,18 +115,18 @@ export const FinancePage: React.FC = () => {
           <Sparkles className="w-4 h-4 text-emerald-600" />
           <span>AI Invoice Generator (Create Invoices via Natural Language)</span>
         </div>
-        <form onSubmit={handleAiQuickAdd} className="flex gap-2">
+        <form onSubmit={handleAiQuickAdd} className="flex flex-col sm:flex-row gap-2">
           <input
             type="text"
             value={aiPrompt}
             onChange={(e) => setAiPrompt(e.target.value)}
             placeholder="Try: 'Create invoice for TechCorp for 5 Cloud Laptops at $1200'..."
-            className="flex-1 bg-white dark:bg-slate-900 border border-emerald-200 dark:border-slate-700 rounded-xl px-4 py-2 text-sm text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+            className="flex-1 bg-white dark:bg-slate-900 border border-emerald-200 dark:border-slate-700 rounded-xl px-3.5 sm:px-4 py-2 text-xs sm:text-sm text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500"
           />
           <button
             type="submit"
             disabled={!aiPrompt.trim() || aiLoading}
-            className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-xl text-sm font-medium transition-colors shadow-xs shrink-0 flex items-center gap-1.5 cursor-pointer"
+            className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-xl text-xs sm:text-sm font-medium transition-colors shadow-xs shrink-0 flex items-center justify-center gap-1.5 cursor-pointer"
           >
             {aiLoading ? 'Generating...' : 'Bill with AI'}
           </button>

@@ -141,7 +141,7 @@ export const PayrollPage: React.FC = () => {
   const totalBonuses = records.reduce((s, r) => s + Number(r.bonusAmount || 0), 0);
 
   return (
-    <div className="p-6 max-w-7xl mx-auto space-y-6">
+    <div className="p-1 sm:p-2 max-w-7xl mx-auto space-y-5 w-full">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
@@ -190,7 +190,7 @@ export const PayrollPage: React.FC = () => {
           <Sparkles className="w-4 h-4 text-emerald-600" />
           <span>AI Payroll & Bonus Assistant</span>
         </div>
-        <form onSubmit={handleAiPayroll} className="flex gap-2">
+        <form onSubmit={handleAiPayroll} className="flex flex-col sm:flex-row gap-2">
           <input
             type="text"
             value={aiPrompt}
@@ -200,12 +200,12 @@ export const PayrollPage: React.FC = () => {
                 ? "Try: 'Show my payslip and bonus breakdown'..."
                 : "Try: 'Calculate monthly payroll for all employees' or 'Give 15% performance bonus to Rahul Sharma'..."
             }
-            className="flex-1 bg-white dark:bg-slate-900 border border-emerald-200 dark:border-slate-700 rounded-xl px-4 py-2 text-sm text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+            className="flex-1 bg-white dark:bg-slate-900 border border-emerald-200 dark:border-slate-700 rounded-xl px-3.5 sm:px-4 py-2 text-xs sm:text-sm text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500"
           />
           <button
             type="submit"
             disabled={!aiPrompt.trim() || aiLoading}
-            className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-xl text-sm font-medium transition-colors cursor-pointer"
+            className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-xl text-xs sm:text-sm font-medium transition-colors cursor-pointer shrink-0"
           >
             {aiLoading ? 'Running...' : 'Ask AI'}
           </button>

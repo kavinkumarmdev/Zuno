@@ -68,15 +68,15 @@ export const HrPage: React.FC = () => {
   });
 
   return (
-    <div className="p-6 max-w-7xl mx-auto space-y-6">
+    <div className="p-1 sm:p-2 max-w-7xl mx-auto space-y-5 w-full">
       {/* Header */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white flex items-center gap-2.5">
-            <Users className="w-6 h-6 text-blue-600" />
+          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white flex items-center gap-2.5">
+            <Users className="w-6 h-6 text-blue-600 shrink-0" />
             Human Resources Management
           </h1>
-          <p className="text-sm text-slate-500 dark:text-slate-400">
+          <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
             Real-time multi-tenant employee records, roles, departments, and payroll.
           </p>
         </div>
@@ -88,23 +88,23 @@ export const HrPage: React.FC = () => {
       </div>
 
       {/* AI Quick HR Agent Box */}
-      <div className="bg-gradient-to-r from-blue-50 via-indigo-50 to-purple-50 dark:from-slate-900 dark:via-indigo-950/30 dark:to-slate-900 border border-blue-200/80 dark:border-blue-900/40 rounded-2xl p-4 shadow-xs">
+      <div className="bg-gradient-to-r from-blue-50 via-indigo-50 to-purple-50 dark:from-slate-900 dark:via-indigo-950/30 dark:to-slate-900 border border-blue-200/80 dark:border-blue-900/40 rounded-2xl p-3.5 sm:p-4 shadow-xs">
         <div className="flex items-center gap-2 mb-2 text-xs font-bold uppercase tracking-wider text-blue-700 dark:text-blue-300">
-          <Sparkles className="w-4 h-4 text-blue-600" />
+          <Sparkles className="w-4 h-4 text-blue-600 shrink-0" />
           <span>AI HR Copilot (Instant Natural Language Data Entry)</span>
         </div>
-        <form onSubmit={handleAiQuickAdd} className="flex gap-2">
+        <form onSubmit={handleAiQuickAdd} className="flex flex-col sm:flex-row gap-2">
           <input
             type="text"
             value={aiPrompt}
             onChange={(e) => setAiPrompt(e.target.value)}
             placeholder="Try: 'Add employee David Miller as Lead DevOps in Infrastructure with 95000 salary'..."
-            className="flex-1 bg-white dark:bg-slate-900 border border-blue-200 dark:border-slate-700 rounded-xl px-4 py-2 text-sm text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500"
+            className="flex-1 bg-white dark:bg-slate-900 border border-blue-200 dark:border-slate-700 rounded-xl px-3.5 sm:px-4 py-2 text-xs sm:text-sm text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500"
           />
           <button
             type="submit"
             disabled={!aiPrompt.trim() || aiLoading}
-            className="px-4 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white rounded-xl text-sm font-medium transition-colors shadow-xs shrink-0 flex items-center gap-1.5 cursor-pointer"
+            className="px-4 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white rounded-xl text-xs sm:text-sm font-medium transition-colors shadow-xs shrink-0 flex items-center justify-center gap-1.5 cursor-pointer"
           >
             {aiLoading ? 'Saving...' : 'Add with AI'}
           </button>
