@@ -5,6 +5,7 @@ import { LoginPage } from '../pages/auth/LoginPage';
 import { RegisterPage } from '../pages/auth/RegisterPage';
 import { DashboardPage } from '../pages/dashboard/DashboardPage';
 import { AiCopilotPage } from '../pages/ai/AiCopilotPage';
+import { AiTrainerPage } from '../pages/ai/AiTrainerPage';
 import { HrPage } from '../pages/hr/HrPage';
 import { InventoryPage } from '../pages/inventory/InventoryPage';
 import { FinancePage } from '../pages/finance/FinancePage';
@@ -41,6 +42,10 @@ export const router = createBrowserRouter([
       {
         path: 'ai',
         element: <AiCopilotPage />,
+      },
+      {
+        path: 'ai-trainer',
+        element: <AiTrainerPage />,
       },
       {
         path: 'attendance',

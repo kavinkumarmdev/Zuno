@@ -122,6 +122,7 @@ describe('Zuno ERP Frontend & Shared Logic Test Suite', () => {
 
       const ids = ERP_MODULES.map((m) => m.id);
       expect(ids).toContain('ai');
+      expect(ids).toContain('ai-trainer');
       expect(ids).toContain('attendance');
       expect(ids).toContain('dashboard');
       expect(ids).toContain('hr');

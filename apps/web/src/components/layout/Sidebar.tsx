@@ -13,6 +13,7 @@ import {
   FileSpreadsheet,
   ShieldCheck,
   Lock,
+  Brain,
 } from 'lucide-react';
 import { useAuth } from '../../stores/auth-store';
 
@@ -23,6 +24,7 @@ interface SidebarProps {
 
 export const ERP_MODULES = [
   { id: 'ai', name: 'AI Copilot Center', path: '/ai', icon: Bot, highlight: true, badge: 'AI Core' },
+  { id: 'ai-trainer', name: 'AI Model Trainer', path: '/ai-trainer', icon: Brain, badge: 'Train' },
   { id: 'attendance', name: 'Mobile Attendance', path: '/attendance', icon: Smartphone, badge: 'Daily' },
   { id: 'dashboard', name: 'Executive Dashboard', path: '/dashboard', icon: LayoutDashboard },
   { id: 'hr', name: 'HR & Employees', path: '/hr', icon: Users },
@@ -50,6 +52,13 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
       highlight: true,
       badge: 'AI Core',
       visible: true,
+    },
+    {
+      name: 'AI Model Trainer',
+      path: '/ai-trainer',
+      icon: Brain,
+      badge: 'Train',
+      visible: isAdmin || isHr || isInv || isFin,
     },
     {
       name: 'Mobile Attendance',

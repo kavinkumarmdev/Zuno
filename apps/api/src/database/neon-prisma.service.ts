@@ -49,10 +49,16 @@ export class NeonPrismaService extends PrismaClient implements OnModuleInit, OnM
           WHERE table_schema = 'public' AND table_name = 'tb_payroll_record'
           LIMIT 1;
         `);
+        const aiTrainerCheck: any = await this.$queryRawUnsafe(`
+          SELECT 1 FROM information_schema.tables
+          WHERE table_schema = 'public' AND table_name = 'tb_ai_training_example'
+          LIMIT 1;
+        `);
 
         const hasLegacySchema =
           (!tenantCodeCheck || tenantCodeCheck.length === 0) ||
-          (!payrollCheck || payrollCheck.length === 0);
+          (!payrollCheck || payrollCheck.length === 0) ||
+          (!aiTrainerCheck || aiTrainerCheck.length === 0);
 
         if (hasLegacySchema) {
           this.logger.log('Database tables missing or outdated. Auto-applying clean AI-driven ERP & HR schema...');

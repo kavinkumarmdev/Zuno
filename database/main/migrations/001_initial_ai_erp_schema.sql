@@ -326,3 +326,20 @@ CREATE TABLE IF NOT EXISTS tb_ai_action_log (
   created_at TIMESTAMPTZ(6) DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS idx_aal_tenant ON tb_ai_action_log(tenant_id);
+
+CREATE TABLE IF NOT EXISTS tb_ai_training_example (
+  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  tenant_id UUID NOT NULL REFERENCES tb_tenant(id) ON DELETE CASCADE,
+  created_by_user_id UUID,
+  user_prompt TEXT NOT NULL,
+  intent VARCHAR(100) NOT NULL,
+  default_args JSONB,
+  custom_reply TEXT,
+  keywords JSONB,
+  hit_count INTEGER DEFAULT 0,
+  is_active BOOLEAN DEFAULT true,
+  created_at TIMESTAMPTZ(6) DEFAULT NOW(),
+  updated_at TIMESTAMPTZ(6) DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_ait_tenant ON tb_ai_training_example(tenant_id);
+CREATE INDEX IF NOT EXISTS idx_ait_intent ON tb_ai_training_example(intent);

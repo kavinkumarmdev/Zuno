@@ -15,7 +15,10 @@ import {
   Gift,
   Smartphone,
   Edit3,
+  Brain,
+  X,
 } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { aiApi, AiResponse } from '../../services/ai-api.service';
 import { useAuth } from '../../stores/auth-store';
 
@@ -83,6 +86,11 @@ export const AiCopilotPage: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [conversationId, setConversationId] = useState<string | undefined>();
   const [config, setConfig] = useState<any>(null);
+  const [trainableIntents, setTrainableIntents] = useState<any[]>([]);
+  const [trainTargetPrompt, setTrainTargetPrompt] = useState<string | null>(null);
+  const [trainIntent, setTrainIntent] = useState('custom_qa');
+  const [trainCustomReply, setTrainCustomReply] = useState('');
+  const [trainSaving, setTrainSaving] = useState(false);
   const [messages, setMessages] = useState<Message[]>([
     {
       id: 'init',
@@ -106,7 +114,10 @@ Tap any chip below: **Query chips** view live data immediately, and **Action chi
 
   useEffect(() => {
     aiApi.getConfig().then(setConfig).catch(() => {});
-  }, [user?.userType]);
+    if (!isEmployee) {
+      aiApi.getTrainableIntents().then(setTrainableIntents).catch(() => {});
+    }
+  }, [user?.userType, isEmployee]);
 
   // Scroll only inside the chat stream (never scrolls parent <main> or clips top banner)
   useEffect(() => {
@@ -240,9 +251,20 @@ Tap any chip below: **Query chips** view live data immediately, and **Action chi
             </p>
           </div>
         </div>
-        <div className="self-start sm:self-auto flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-[11px] text-emerald-700 dark:text-emerald-300 font-semibold shrink-0">
-          <Lock className="w-3 h-3" />
-          <span>Tenant Isolated</span>
+        <div className="self-start sm:self-auto flex items-center gap-2 shrink-0">
+          {!isEmployee && (
+            <Link
+              to="/ai-trainer"
+              className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800 text-[11px] text-indigo-700 dark:text-indigo-300 font-semibold hover:bg-indigo-100 transition-colors"
+            >
+              <Brain className="w-3 h-3" />
+              <span>Train Model ({config?.trainingStats?.examplesCount ?? 0})</span>
+            </Link>
+          )}
+          <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-[11px] text-emerald-700 dark:text-emerald-300 font-semibold">
+            <Lock className="w-3 h-3" />
+            <span>Tenant Isolated</span>
+          </div>
         </div>
       </div>
 
@@ -251,7 +273,12 @@ Tap any chip below: **Query chips** view live data immediately, and **Action chi
         ref={messagesContainerRef}
         className="flex-1 min-h-0 overflow-y-auto space-y-3 sm:space-y-4 pr-1 pb-3 scrollbar-thin"
       >
-        {messages.map((m) => (
+        {messages.map((m, mIdx) => {
+          const prevUserMsg =
+            m.role === 'assistant'
+              ? [...messages.slice(0, mIdx)].reverse().find((x) => x.role === 'user')
+              : undefined;
+          return (
           <div
             key={m.id}
             className={`flex items-start gap-2 sm:gap-3 ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}
@@ -305,8 +332,26 @@ Tap any chip below: **Query chips** view live data immediately, and **Action chi
                 </div>
               )}
 
-              <div className="mt-1.5 text-[10px] text-right opacity-60">
-                {m.timestamp.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+              <div className="mt-1.5 flex items-center justify-between gap-2 text-[10px]">
+                {!isEmployee && m.role === 'assistant' && prevUserMsg ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTrainTargetPrompt(prevUserMsg.content);
+                      setTrainIntent('custom_qa');
+                      setTrainCustomReply('');
+                    }}
+                    className="inline-flex items-center gap-1 text-indigo-600 dark:text-indigo-400 hover:underline font-medium cursor-pointer"
+                  >
+                    <Brain className="w-3 h-3" />
+                    <span>Teach AI</span>
+                  </button>
+                ) : (
+                  <span />
+                )}
+                <span className="opacity-60">
+                  {m.timestamp.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                </span>
               </div>
             </div>
 
@@ -316,7 +361,8 @@ Tap any chip below: **Query chips** view live data immediately, and **Action chi
               </div>
             )}
           </div>
-        ))}
+          );
+        })}
 
         {loading && (
           <div className="flex items-start gap-2 sm:gap-3">
@@ -396,6 +442,120 @@ Tap any chip below: **Query chips** view live data immediately, and **Action chi
           </button>
         </form>
       </div>
+
+      {/* Inline Teach AI Modal */}
+      {trainTargetPrompt !== null && (
+        <div className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 shadow-xl space-y-4">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2 font-bold text-slate-900 dark:text-white text-sm">
+                <Brain className="w-4 h-4 text-indigo-600" />
+                <span>Teach Zuno AI From Prompt</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setTrainTargetPrompt(null)}
+                className="p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                  Trigger Phrase
+                </label>
+                <input
+                  type="text"
+                  value={trainTargetPrompt}
+                  onChange={(e) => setTrainTargetPrompt(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs sm:text-sm text-slate-900 dark:text-white"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                  Target Intent / Action
+                </label>
+                <select
+                  value={trainIntent}
+                  onChange={(e) => setTrainIntent(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs sm:text-sm text-slate-900 dark:text-white"
+                >
+                  {(trainableIntents.length > 0
+                    ? trainableIntents
+                    : [{ id: 'custom_qa', label: 'Custom Answer / Company SOP', category: 'Knowledge' }]
+                  ).map((item) => (
+                    <option key={item.id} value={item.id}>
+                      [{item.category}] {item.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {trainIntent === 'custom_qa' && (
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                    Custom Reply
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={trainCustomReply}
+                    onChange={(e) => setTrainCustomReply(e.target.value)}
+                    placeholder="What should Zuno AI answer next time someone asks this?"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs sm:text-sm text-slate-900 dark:text-white"
+                  />
+                </div>
+              )}
+            </div>
+
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setTrainTargetPrompt(null)}
+                className="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={
+                  trainSaving ||
+                  !trainTargetPrompt.trim() ||
+                  (trainIntent === 'custom_qa' && !trainCustomReply.trim())
+                }
+                onClick={async () => {
+                  setTrainSaving(true);
+                  try {
+                    const saved = await aiApi.addTrainingExample({
+                      userPrompt: trainTargetPrompt.trim(),
+                      intent: trainIntent,
+                      customReply: trainIntent === 'custom_qa' ? trainCustomReply.trim() : undefined,
+                    });
+                    setMessages((prev) => [
+                      ...prev,
+                      {
+                        id: `trained-${Date.now()}`,
+                        role: 'assistant',
+                        content: `🧠 **Learned & Retrained!** When someone asks *"${saved.example.userPrompt}"*, I will now execute \`${saved.example.intent}\`. (Accuracy: **${saved.stats?.accuracyPercent ?? 100}%**)`,
+                        timestamp: new Date(),
+                      },
+                    ]);
+                    aiApi.getConfig().then(setConfig).catch(() => {});
+                    setTrainTargetPrompt(null);
+                  } finally {
+                    setTrainSaving(false);
+                  }
+                }}
+                className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer"
+              >
+                {trainSaving ? 'Training...' : 'Save & Retrain'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

@@ -9,6 +9,7 @@ import { AttendanceService } from '../hr/attendance.service';
 import { InventoryService } from '../inventory/inventory.service';
 import { FinanceService } from '../finance/finance.service';
 import { PayrollService } from '../payroll/payroll.service';
+import { AiTrainerService, IntentPrediction } from './ai-trainer.service';
 
 export interface AiChatResponse {
   reply: string;
@@ -43,6 +44,7 @@ export class AiService {
     private readonly inventoryService: InventoryService,
     private readonly financeService: FinanceService,
     private readonly payrollService: PayrollService,
+    private readonly trainerService: AiTrainerService,
   ) {
     this.geminiApiKey =
       this.configService.get<string>('GEMINI_API_KEY') ||
@@ -129,6 +131,27 @@ Cross-tenant data access is strictly prohibited. You are authenticated under Ten
 
     let result: AiChatResponse | null = null;
 
+    // Inline training command support ("Train: when I say '...' run calculate_payroll" or "Learn: '...' means ...")
+    const inlineTrained = await this.handleInlineTrainingCommand(cleanPrompt, user, convId);
+    if (inlineTrained) {
+      await this.saveMessage(convId, 'assistant', inlineTrained.reply, inlineTrained.actionExecuted);
+      return inlineTrained;
+    }
+
+    // Check tenant-specific custom trained rules before external LLM or static heuristics
+    const normalizedForTrain = this.normalizePromptText(cleanPrompt);
+    const customPrediction = await this.trainerService.predictIntent(tenantId, normalizedForTrain);
+    if (
+      customPrediction.matched &&
+      customPrediction.source === 'custom' &&
+      (customPrediction.confidence >= 0.85 ||
+        (customPrediction.intent === 'custom_qa' && customPrediction.confidence >= 0.7))
+    ) {
+      result = await this.executeTrainedPrediction(customPrediction, cleanPrompt, user, convId);
+      await this.saveMessage(convId, 'assistant', result.reply, result.actionExecuted);
+      return result;
+    }
+
     if (this.geminiApiKey) {
       try {
         result = await this.callGeminiWithTools(cleanPrompt, user, convId, history);
@@ -146,11 +169,167 @@ Cross-tenant data access is strictly prohibited. You are authenticated under Ten
     }
 
     if (!result) {
-      result = await this.executeUniversalNlpEngine(cleanPrompt, user, convId);
+      result = await this.executeUniversalNlpEngine(cleanPrompt, user, convId, customPrediction);
     }
 
     await this.saveMessage(convId, 'assistant', result.reply, result.actionExecuted);
     return result;
+  }
+
+  /**
+   * Support teaching the AI directly inside chat:
+   * - Train: "pay day" -> calculate_payroll
+   * - Learn: "wifi password" -> "Guest-5G / Zuno2026"
+   * - Teach AI: when I say "salary cycle" run calculate_payroll
+   */
+  private async handleInlineTrainingCommand(
+    prompt: string,
+    user: JwtPayload,
+    conversationId: string,
+  ): Promise<AiChatResponse | null> {
+    const match = prompt.trim().match(/^(?:train|learn|teach(?:\s+ai)?)\s*[:\-]\s*(.+)$/i);
+    if (!match) return null;
+
+    if (user.userType === 'EMPLOYEE') {
+      return {
+        reply: `🔒 **Training Access Denied:** Only Owners, Admins, or Managers can train custom AI rules for your company workspace.`,
+        conversationId,
+        actionExecuted: {
+          actionType: 'ACCESS_DENIED',
+          entity: 'AiTrainer',
+          summary: 'Denied inline AI training by EMPLOYEE role',
+          denied: true,
+        },
+        provider: 'heuristic-engine',
+        securityContext: { tenantId: user.tenantId, role: user.userType },
+      };
+    }
+
+    const body = match[1].trim();
+    const arrowParts = body.split(/\s*(?:->|=>|::|=)\s*/);
+    let sourcePhrase = '';
+    let targetRaw = '';
+
+    if (arrowParts.length >= 2) {
+      sourcePhrase = arrowParts[0].replace(/^["']|["']$/g, '').trim();
+      targetRaw = arrowParts.slice(1).join(' -> ').replace(/^["']|["']$/g, '').trim();
+    } else {
+      const whenMatch = body.match(/when\s+(?:i|we|user)\s+(?:say|ask|type)\s+["']?([^"']+)["']?\s+(?:run|call|execute|reply|answer|means)\s+(.+)$/i);
+      const meansMatch = body.match(/["']([^"']+)["']\s+(?:means|replies|answers|runs)\s+(.+)$/i);
+      const picked = whenMatch || meansMatch;
+      if (picked) {
+        sourcePhrase = picked[1].trim();
+        targetRaw = picked[2].replace(/^["']|["']$/g, '').trim();
+      }
+    }
+
+    if (!sourcePhrase || !targetRaw) {
+      return {
+        reply: `🧠 **How to Train in Chat:**
+Use one of these formats (or open the **AI Model Trainer** page in the sidebar):
+- \`Train: "pay day" -> calculate_payroll\`
+- \`Learn: "leave policy" -> "Employees get 24 paid leaves annually."\`
+- \`Teach AI: when I say "daily check" run get_attendance_summary\``,
+        conversationId,
+        provider: 'heuristic-engine',
+        securityContext: { tenantId: user.tenantId, role: user.userType },
+      };
+    }
+
+    const validIntentIds = new Set(this.trainerService.getSupportedIntents().map((i) => i.id));
+    const normalizedTarget = targetRaw.toLowerCase().replace(/\s+/g, '_');
+    const isDirectIntent = validIntentIds.has(normalizedTarget) && normalizedTarget !== 'custom_qa';
+
+    const saved = await this.trainerService.addExample(user, {
+      userPrompt: sourcePhrase,
+      intent: isDirectIntent ? normalizedTarget : 'custom_qa',
+      customReply: isDirectIntent ? undefined : targetRaw,
+    });
+
+    await this.logAiAction(
+      user,
+      'AI_MODEL_TRAINED',
+      'AiTrainingExample',
+      saved.example.id,
+      prompt,
+      { userPrompt: saved.example.userPrompt, intent: saved.example.intent },
+      'SUCCESS',
+    );
+
+    return {
+      reply: `🧠 **AI Model Trained & Retrained Successfully!**
+- **Trigger Phrase**: \`"${saved.example.userPrompt}"\`
+- **Mapped Behavior**: \`${saved.example.intent}\`${saved.example.customReply ? `\n- **Trained Answer**: "${saved.example.customReply}"` : ''}
+- **Tenant Model Stats**: **${saved.stats.examplesCount}** custom examples | **${saved.stats.vocabularySize}** vocab tokens | **${saved.stats.accuracyPercent}%** self-check accuracy.`,
+      conversationId,
+      actionExecuted: {
+        actionType: 'AI_MODEL_TRAINED',
+        entity: 'AiTrainingExample',
+        entityId: saved.example.id,
+        summary: `Trained "${saved.example.userPrompt}" -> ${saved.example.intent}`,
+        data: saved,
+      },
+      provider: 'heuristic-engine',
+      securityContext: { tenantId: user.tenantId, role: user.userType },
+    };
+  }
+
+  private async executeTrainedPrediction(
+    prediction: IntentPrediction,
+    rawPrompt: string,
+    user: JwtPayload,
+    conversationId: string,
+  ): Promise<AiChatResponse> {
+    await this.trainerService.recordHit(user.tenantId, prediction.exampleId);
+
+    if (prediction.intent === 'custom_qa') {
+      const reply = `${prediction.customReply}\n\n_(Matched trained workspace knowledge: "${prediction.matchedExamplePrompt}" • Confidence ${Math.round(prediction.confidence * 100)}%)_`;
+      await this.logAiAction(
+        user,
+        'CUSTOM_TRAINED_QA',
+        'AiTrainingExample',
+        prediction.exampleId || null,
+        rawPrompt,
+        { matchedPrompt: prediction.matchedExamplePrompt, confidence: prediction.confidence },
+        'SUCCESS',
+      );
+      return {
+        reply,
+        conversationId,
+        actionExecuted: {
+          actionType: 'CUSTOM_TRAINED_QA',
+          entity: 'AiTrainingExample',
+          entityId: prediction.exampleId,
+          summary: `Answered from trained knowledge (${Math.round(prediction.confidence * 100)}% match)`,
+          data: prediction,
+        },
+        provider: 'heuristic-engine',
+        securityContext: { tenantId: user.tenantId, role: user.userType },
+      };
+    }
+
+    const exec = await this.dispatchTool(
+      prediction.intent,
+      prediction.defaultArgs || {},
+      user,
+      rawPrompt,
+    );
+    return {
+      reply: exec.denied
+        ? exec.userMessage
+        : `${exec.userMessage}\n\n_(Triggered via trained rule "${prediction.matchedExamplePrompt}" • ${Math.round(prediction.confidence * 100)}% match)_`,
+      conversationId,
+      actionExecuted: {
+        actionType: exec.denied ? 'ACCESS_DENIED' : prediction.intent.toUpperCase(),
+        entity: exec.entity,
+        entityId: exec.entityId,
+        summary: exec.summary,
+        denied: !!exec.denied,
+        data: exec.data,
+      },
+      provider: 'heuristic-engine',
+      securityContext: { tenantId: user.tenantId, role: user.userType },
+    };
   }
 
   // ============================================================================
@@ -166,6 +345,7 @@ Cross-tenant data access is strictly prohibited. You are authenticated under Ten
     const model = 'gemini-2.0-flash';
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${this.geminiApiKey}`;
     const allowedTools = this.getAllowedToolsForUser(user);
+    const fewShotContext = await this.trainerService.getFewShotPromptContext(user.tenantId);
 
     const systemInstruction = {
       parts: [
@@ -180,7 +360,7 @@ Rules:
 1. Understand ANY user phrasing, shorthand, or spelling mistakes.
 2. NEVER access or expose data from another tenant.
 3. Only execute tools allowed for ${user.userType}. If asked to perform an unauthorized action, explain clearly that ${user.userType} does not have permission.
-4. Always invoke the relevant tool(s) to read or update the real database, then give an exact, friendly answer grounded in the database output.`,
+4. Always invoke the relevant tool(s) to read or update the real database, then give an exact, friendly answer grounded in the database output.${fewShotContext}`,
         },
       ],
     };
@@ -303,10 +483,11 @@ Rules:
       },
     }));
 
+    const fewShotContext = await this.trainerService.getFewShotPromptContext(user.tenantId);
     const messages: any[] = [
       {
         role: 'system',
-        content: `You are Zuno AI ERP Copilot for tenant ${user.tenantId} (Role: ${user.userType}). Use tools to read/write DB accurately.`,
+        content: `You are Zuno AI ERP Copilot for tenant ${user.tenantId} (Role: ${user.userType}). Use tools to read/write DB accurately.${fewShotContext}`,
       },
       ...history.slice(-6).map((h) => ({
         role: h.role === 'assistant' ? 'assistant' : 'user',
@@ -407,10 +588,17 @@ Rules:
     prompt: string,
     user: JwtPayload,
     conversationId: string,
+    precomputedPrediction?: IntentPrediction,
   ): Promise<AiChatResponse> {
     const text = prompt.trim();
     const norm = this.normalizePromptText(text);
     const lower = norm.toLowerCase();
+
+    const trainedMatch =
+      precomputedPrediction ?? (await this.trainerService.predictIntent(user.tenantId, norm));
+    if (trainedMatch.matched && trainedMatch.source === 'custom' && trainedMatch.confidence >= 0.58) {
+      return this.executeTrainedPrediction(trainedMatch, prompt, user, conversationId);
+    }
 
     let exec: any = null;
     let actionName = 'HELP';
@@ -594,7 +782,12 @@ Rules:
       }
     }
 
-    // 22. SMART DATABASE KEYWORD SEARCH FALLBACK
+    // 22. CUSTOM TRAINED / TF-IDF MODEL CLASSIFIER FALLBACK
+    if (!exec && trainedMatch.matched && trainedMatch.confidence >= 0.45) {
+      return this.executeTrainedPrediction(trainedMatch, prompt, user, conversationId);
+    }
+
+    // 23. SMART DATABASE KEYWORD SEARCH FALLBACK
     if (!exec && text.length >= 2) {
       const dbAnswer = await this.smartSearchAcrossTenantDb(norm, user);
       if (dbAnswer) {
@@ -1510,6 +1703,7 @@ ${lines.join('\n')}`,
 
   async getConfig(user: JwtPayload) {
     const allowedTools = this.getAllowedToolsForUser(user).map((t) => t.name);
+    const trainingStats = await this.trainerService.getModelStats(user.tenantId);
     return {
       activeProvider: this.geminiApiKey
         ? 'Google Gemini (gemini-2.0-flash)'
@@ -1521,6 +1715,7 @@ ${lines.join('\n')}`,
       tenantId: user.tenantId,
       userRole: user.userType,
       allowedAiTools: allowedTools,
+      trainingStats,
     };
   }
 }

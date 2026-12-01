@@ -40,6 +40,47 @@ export const aiApi = {
     const res = await apiClient.get('/ai/config');
     return unwrap<any>(res);
   },
+
+  async getTrainableIntents() {
+    const res = await apiClient.get('/ai/training/intents');
+    return unwrap<any[]>(res);
+  },
+
+  async getTrainingExamples() {
+    const res = await apiClient.get('/ai/training');
+    return unwrap<{ examples: any[]; stats: any }>(res);
+  },
+
+  async addTrainingExample(payload: {
+    userPrompt: string;
+    intent: string;
+    defaultArgs?: Record<string, any>;
+    customReply?: string;
+    keywords?: string[];
+  }) {
+    const res = await apiClient.post('/ai/training', payload);
+    return unwrap<{ example: any; stats: any }>(res);
+  },
+
+  async retrainModel() {
+    const res = await apiClient.post('/ai/training/retrain', {});
+    return unwrap<any>(res);
+  },
+
+  async testModel(prompt: string) {
+    const res = await apiClient.post('/ai/training/test', { prompt });
+    return unwrap<{ stats: any; prediction: any; evaluations: any[] }>(res);
+  },
+
+  async deleteTrainingExample(id: string) {
+    const res = await apiClient.delete(`/ai/training/${id}`);
+    return unwrap<{ deletedId: string; stats: any }>(res);
+  },
+
+  async exportTrainingJsonl() {
+    const res = await apiClient.get('/ai/training/export-jsonl');
+    return unwrap<{ filename: string; count: number; jsonl: string }>(res);
+  },
 };
 
 export const hrApi = {
