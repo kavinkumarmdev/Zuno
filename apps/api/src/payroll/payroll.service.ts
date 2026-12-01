@@ -355,10 +355,16 @@ export class PayrollService {
       };
     }
 
+    const isUuid = (v?: string) => !!v && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
+    const orFilters: any[] = [];
+    if (isUuid(userId)) orFilters.push({ userId });
+    if (isUuid(employeeId)) orFilters.push({ id: employeeId });
+    if (orFilters.length === 0) return { payslips: [], bonuses: [] };
+
     const emp = await this.prisma.employee.findFirst({
       where: {
         tenantId,
-        OR: [{ userId }, ...(employeeId ? [{ id: employeeId }] : [])],
+        OR: orFilters,
       },
     });
     if (!emp) return { payslips: [], bonuses: [] };

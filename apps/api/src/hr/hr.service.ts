@@ -161,4 +161,85 @@ export class HrService {
       include: { _count: { select: { employees: true } } },
     });
   }
+
+  async updateEmployee(
+    tenantId: string,
+    identifier: string,
+    updates: { salary?: number; designation?: string; departmentName?: string; status?: string; phone?: string },
+  ) {
+    const ident = (identifier || '').trim().toLowerCase();
+    const emps = await this.getEmployees(tenantId);
+    const match = emps.find(
+      (e: any) =>
+        e.id === identifier ||
+        e.employeeCode?.toLowerCase() === ident ||
+        e.email?.toLowerCase() === ident ||
+        `${e.firstName} ${e.lastName}`.trim().toLowerCase().includes(ident) ||
+        e.firstName?.toLowerCase() === ident,
+    );
+    if (!match) return null;
+
+    if (!this.prisma.isConnected) {
+      if (updates.salary !== undefined) match.salary = Number(updates.salary);
+      if (updates.designation) match.designation = updates.designation;
+      if (updates.departmentName) match.department = { name: updates.departmentName };
+      if (updates.status) match.status = updates.status.toUpperCase();
+      if (updates.phone) match.phone = updates.phone;
+      return match;
+    }
+
+    let departmentId = match.departmentId;
+    if (updates.departmentName) {
+      let dept = await this.prisma.department.findFirst({
+        where: { tenantId, name: { equals: updates.departmentName, mode: 'insensitive' } },
+      });
+      if (!dept) {
+        dept = await this.prisma.department.create({
+          data: {
+            tenantId,
+            name: updates.departmentName,
+            code: `${updates.departmentName.substring(0, 4).toUpperCase()}-${Date.now().toString().slice(-3)}`,
+          },
+        });
+      }
+      departmentId = dept.id;
+    }
+
+    return this.prisma.employee.update({
+      where: { id: match.id },
+      data: {
+        ...(updates.salary !== undefined ? { salary: Number(updates.salary) } : {}),
+        ...(updates.designation ? { designation: updates.designation } : {}),
+        ...(updates.departmentName ? { departmentId } : {}),
+        ...(updates.status ? { status: updates.status.toUpperCase() } : {}),
+        ...(updates.phone ? { phone: updates.phone } : {}),
+      },
+      include: { department: true },
+    });
+  }
+
+  async deleteEmployee(tenantId: string, identifier: string) {
+    const ident = (identifier || '').trim().toLowerCase();
+    const emps = await this.getEmployees(tenantId);
+    const match = emps.find(
+      (e: any) =>
+        e.id === identifier ||
+        e.employeeCode?.toLowerCase() === ident ||
+        e.email?.toLowerCase() === ident ||
+        `${e.firstName} ${e.lastName}`.trim().toLowerCase().includes(ident) ||
+        e.firstName?.toLowerCase() === ident,
+    );
+    if (!match) return null;
+
+    if (!this.prisma.isConnected) {
+      const list = this.getMemoryTenantEmployees(tenantId);
+      const idx = list.findIndex((e: any) => e.id === match.id);
+      if (idx >= 0) list.splice(idx, 1);
+      return match;
+    }
+
+    return this.prisma.employee.delete({
+      where: { id: match.id },
+    });
+  }
 }

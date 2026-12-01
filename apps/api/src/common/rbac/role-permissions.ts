@@ -65,7 +65,10 @@ export const ROLE_PERMISSIONS: Record<string, string[]> = {
 // Map each AI Tool name to the required permission(s)
 export const AI_TOOL_PERMISSIONS: Record<string, string[]> = {
   create_employee: ['hr:write'],
+  update_employee: ['hr:write'],
+  delete_employee: ['hr:write'],
   list_employees: ['hr:read'],
+  list_departments: ['hr:read'],
   parse_resume_employee: ['hr:write'],
   calculate_payroll: ['payroll:write'],
   award_bonus: ['payroll:write'],
@@ -78,6 +81,8 @@ export const AI_TOOL_PERMISSIONS: Record<string, string[]> = {
   update_stock: ['inventory:write'],
   list_inventory: ['inventory:read'],
   create_invoice: ['finance:write'],
+  mark_invoice_paid: ['finance:write'],
+  record_transaction: ['finance:write'],
   list_invoices: ['finance:read'],
   get_erp_metrics: ['hr:read', 'inventory:read', 'finance:read'],
 };

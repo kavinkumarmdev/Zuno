@@ -21,7 +21,7 @@ export interface AiChatResponse {
     denied?: boolean;
     data?: any;
   };
-  provider: 'gemini' | 'heuristic-engine';
+  provider: 'gemini' | 'groq' | 'heuristic-engine';
   securityContext: {
     tenantId: string;
     role: string;
@@ -32,6 +32,7 @@ export interface AiChatResponse {
 export class AiService {
   private readonly logger = new Logger(AiService.name);
   private readonly geminiApiKey: string | undefined;
+  private readonly groqApiKey: string | undefined;
   private readonly memoryLogs = new Map<string, any[]>();
 
   constructor(
@@ -47,10 +48,16 @@ export class AiService {
       this.configService.get<string>('GEMINI_API_KEY') ||
       process.env.GEMINI_API_KEY ||
       process.env.GOOGLE_API_KEY;
+    this.groqApiKey =
+      this.configService.get<string>('GROQ_API_KEY') ||
+      process.env.GROQ_API_KEY;
+
     if (this.geminiApiKey) {
-      this.logger.log('✨ Role-Aware Gemini AI API initialized (Model: gemini-2.0-flash)');
+      this.logger.log('✨ Role-Aware Gemini AI API initialized (gemini-2.0-flash)');
+    } else if (this.groqApiKey) {
+      this.logger.log('⚡ Role-Aware Groq AI API initialized (llama-3.3-70b-versatile)');
     } else {
-      this.logger.log('ℹ️ No GEMINI_API_KEY configured. Smart Role-Aware DB Engine active.');
+      this.logger.log('ℹ️ No external AI API key configured. Universal Role-Aware DB Engine active.');
     }
   }
 
@@ -79,11 +86,12 @@ export class AiService {
       return {
         reply: 'Please type a question or instruction (for example: *"List of employees"* or *"Add employee Sarah Jenkins as Frontend Lead"*).',
         conversationId: convId,
-        provider: this.geminiApiKey ? 'gemini' : 'heuristic-engine',
+        provider: this.geminiApiKey ? 'gemini' : this.groqApiKey ? 'groq' : 'heuristic-engine',
         securityContext: { tenantId, role: user.userType },
       };
     }
 
+    const history = await this.getRecentMessages(convId);
     await this.saveMessage(convId, 'user', cleanPrompt);
 
     const lower = cleanPrompt.toLowerCase();
@@ -93,7 +101,7 @@ export class AiService {
         lower.includes('another company') ||
         lower.includes('other company') ||
         lower.includes('all companies')) &&
-      (lower.includes('data') || lower.includes('show') || lower.includes('list'))
+      (lower.includes('data') || lower.includes('show') || lower.includes('list') || lower.includes('give'))
     ) {
       const deniedMsg = `🔒 **Tenant Isolation Security Guardrail:**
 Cross-tenant data access is strictly prohibited. You are authenticated under Tenant \`${tenantId}\` as **${user.userType}**. All AI queries and records are isolated strictly within your organization's boundary.`;
@@ -103,32 +111,46 @@ Cross-tenant data access is strictly prohibited. You are authenticated under Ten
         reply: deniedMsg,
         conversationId: convId,
         actionExecuted: { actionType: 'SECURITY_DENIED', entity: 'TenantBoundary', summary: 'Blocked cross-tenant query', denied: true },
-        provider: this.geminiApiKey ? 'gemini' : 'heuristic-engine',
+        provider: this.geminiApiKey ? 'gemini' : this.groqApiKey ? 'groq' : 'heuristic-engine',
         securityContext: { tenantId, role: user.userType },
       };
     }
 
-    let result: AiChatResponse;
+    let result: AiChatResponse | null = null;
 
     if (this.geminiApiKey) {
       try {
-        result = await this.callGeminiWithTools(cleanPrompt, user, convId);
-      } catch (geminiError: any) {
-        this.logger.warn(`Gemini call fallback (${geminiError.message})`);
-        result = await this.executeHeuristicFallback(cleanPrompt, user, convId);
+        result = await this.callGeminiWithTools(cleanPrompt, user, convId, history);
+      } catch (err: any) {
+        this.logger.warn(`Gemini call fallback (${err.message})`);
       }
-    } else {
-      result = await this.executeHeuristicFallback(cleanPrompt, user, convId);
+    }
+
+    if (!result && this.groqApiKey) {
+      try {
+        result = await this.callGroqWithTools(cleanPrompt, user, convId, history);
+      } catch (err: any) {
+        this.logger.warn(`Groq call fallback (${err.message})`);
+      }
+    }
+
+    if (!result) {
+      result = await this.executeUniversalNlpEngine(cleanPrompt, user, convId);
     }
 
     await this.saveMessage(convId, 'assistant', result.reply, result.actionExecuted);
     return result;
   }
 
+  // ============================================================================
+  // 1. GOOGLE GEMINI FREE TIER ENGINE (Multi-turn + Function Calling)
+  // ============================================================================
+
   private async callGeminiWithTools(
     prompt: string,
     user: JwtPayload,
     conversationId: string,
+    history: Array<{ role: string; content: string }>,
   ): Promise<AiChatResponse> {
     const model = 'gemini-2.0-flash';
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${this.geminiApiKey}`;
@@ -137,21 +159,29 @@ Cross-tenant data access is strictly prohibited. You are authenticated under Ten
     const systemInstruction = {
       parts: [
         {
-          text: `You are Zuno AI, a strictly role-scoped, multi-tenant ERP, HR, Payroll & Inventory Copilot.
-Current Authenticated Security Context:
+          text: `You are Zuno AI, a smart, strictly role-scoped, multi-tenant ERP, HR, Payroll, Attendance & Inventory Copilot.
+Current Security Context:
 - User: ${user.username} (${user.email})
 - Role: ${user.userType}
 - Tenant ID: ${user.tenantId}
 
 Rules:
-1. NEVER access or guess data from another tenant.
-2. Only execute tools permitted for ${user.userType}. If asked to do something outside role permissions, politely explain that ${user.userType} lacks permission.
-3. Always use the relevant tool to read or write real database records, then give a clear, helpful answer based strictly on the tool response.`,
+1. Understand ANY user phrasing, shorthand, or spelling mistakes.
+2. NEVER access or expose data from another tenant.
+3. Only execute tools allowed for ${user.userType}. If asked to perform an unauthorized action, explain clearly that ${user.userType} does not have permission.
+4. Always invoke the relevant tool(s) to read or update the real database, then give an exact, friendly answer grounded in the database output.`,
         },
       ],
     };
 
-    const contents: any[] = [{ role: 'user', parts: [{ text: prompt }] }];
+    const contents: any[] = [
+      ...history.slice(-6).map((h) => ({
+        role: h.role === 'assistant' ? 'model' : 'user',
+        parts: [{ text: h.content }],
+      })),
+      { role: 'user', parts: [{ text: prompt }] },
+    ];
+
     const response = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -176,7 +206,6 @@ Rules:
       const { name, args } = functionCallPart.functionCall;
       const execResult = await this.dispatchTool(name, args || {}, user, prompt);
 
-      // Step 2: Feed real DB result back to Gemini for natural Q&A synthesis
       let finalReply = execResult.userMessage;
       try {
         const followUpRes = await fetch(url, {
@@ -243,27 +272,150 @@ Rules:
     };
   }
 
+  // ============================================================================
+  // 2. GROQ FREE TIER FALLBACK (Llama 3.3 70B OpenAI-Compatible Tool Calling)
+  // ============================================================================
+
+  private async callGroqWithTools(
+    prompt: string,
+    user: JwtPayload,
+    conversationId: string,
+    history: Array<{ role: string; content: string }>,
+  ): Promise<AiChatResponse> {
+    const url = 'https://api.groq.com/openai/v1/chat/completions';
+    const allowedTools = this.getAllowedToolsForUser(user).map((t) => ({
+      type: 'function',
+      function: {
+        name: t.name,
+        description: t.description,
+        parameters: this.convertSchemaToLowerTypes(t.parameters),
+      },
+    }));
+
+    const messages: any[] = [
+      {
+        role: 'system',
+        content: `You are Zuno AI ERP Copilot for tenant ${user.tenantId} (Role: ${user.userType}). Use tools to read/write DB accurately.`,
+      },
+      ...history.slice(-6).map((h) => ({
+        role: h.role === 'assistant' ? 'assistant' : 'user',
+        content: h.content,
+      })),
+      { role: 'user', content: prompt },
+    ];
+
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${this.groqApiKey}`,
+      },
+      body: JSON.stringify({
+        model: 'llama-3.3-70b-versatile',
+        messages,
+        ...(allowedTools.length > 0 ? { tools: allowedTools, tool_choice: 'auto' } : {}),
+      }),
+    });
+
+    if (!res.ok) throw new Error(`Groq status ${res.status}`);
+    const data: any = await res.json();
+    const choice = data.choices?.[0]?.message;
+
+    if (choice?.tool_calls?.length > 0) {
+      const tc = choice.tool_calls[0];
+      const name = tc.function.name;
+      const args = JSON.parse(tc.function.arguments || '{}');
+      const execResult = await this.dispatchTool(name, args, user, prompt);
+
+      return {
+        reply: execResult.userMessage,
+        conversationId,
+        actionExecuted: {
+          actionType: execResult.denied ? 'ACCESS_DENIED' : name.toUpperCase(),
+          entity: execResult.entity,
+          entityId: execResult.entityId,
+          summary: execResult.summary,
+          denied: !!execResult.denied,
+          data: execResult.data,
+        },
+        provider: 'groq',
+        securityContext: { tenantId: user.tenantId, role: user.userType },
+      };
+    }
+
+    return {
+      reply: choice?.content || 'Processed.',
+      conversationId,
+      provider: 'groq',
+      securityContext: { tenantId: user.tenantId, role: user.userType },
+    };
+  }
+
+  private convertSchemaToLowerTypes(schema: any): any {
+    if (!schema || typeof schema !== 'object') return schema;
+    const out: any = Array.isArray(schema) ? [] : {};
+    for (const [k, v] of Object.entries(schema)) {
+      if (k === 'type' && typeof v === 'string') out[k] = v.toLowerCase();
+      else out[k] = this.convertSchemaToLowerTypes(v);
+    }
+    return out;
+  }
+
+  // ============================================================================
+  // 3. UNIVERSAL ROLE-AWARE NLP + LIVE DATABASE ENGINE (Works Zero-Config Offline)
+  // ============================================================================
+
   /**
-   * Smart Role-Aware Natural Language Engine (Flexible Intents + Live DB Search)
+   * Normalize common typos, abbreviations & casual spelling so any user prompt resolves cleanly
    */
-  private async executeHeuristicFallback(
+  private normalizePromptText(raw: string): string {
+    const replacements: Array<[RegExp, string]> = [
+      [/\b(employe|emplyee|employes|employess|empl|staf|staffs|wrkrs)\b/gi, 'employees'],
+      [/\b(salery|sallery|salry|slary|paycheck|wage|wages|ctc)\b/gi, 'salary'],
+      [/\b(bonues|bonous|bonuss|bns|incentives)\b/gi, 'bonus'],
+      [/\b(inventery|inventry|invntory|invtory|stck|stok)\b/gi, 'inventory'],
+      [/\b(prodcut|prodct|prods|pruduct|itms)\b/gi, 'product'],
+      [/\b(attance|attendence|atendance|attndance|atndnce)\b/gi, 'attendance'],
+      [/\b(invoce|invoise|invocie|invoic|bills)\b/gi, 'invoice'],
+      [/\b(payrol|payrll|payrols)\b/gi, 'payroll'],
+      [/\b(calcualte|calclate|caluclate|cal|calc)\b/gi, 'calculate'],
+      [/\b(departmnt|departemnt|depts|dept)\b/gi, 'department'],
+      [/\b(upadte|updat|chagne|chng|edit|modify)\b/gi, 'update'],
+      [/\b(delte|delet|remvoe|remov)\b/gi, 'delete'],
+      [/\b(proment|promt)\b/gi, 'prompt'],
+    ];
+
+    let normalized = raw;
+    for (const [pattern, target] of replacements) {
+      normalized = normalized.replace(pattern, target);
+    }
+    return normalized;
+  }
+
+  private async executeUniversalNlpEngine(
     prompt: string,
     user: JwtPayload,
     conversationId: string,
   ): Promise<AiChatResponse> {
     const text = prompt.trim();
-    const lower = text.toLowerCase();
+    const norm = this.normalizePromptText(text);
+    const lower = norm.toLowerCase();
+
     let exec: any = null;
     let actionName = 'HELP';
 
     const hasAny = (...terms: string[]) => terms.some((t) => lower.includes(t));
-    const isAddIntent = /\b(add|create|new|hire|onboard|register|insert|save)\b/i.test(lower);
-    const isReadIntent = /\b(list|show|get|all|view|fetch|display|find|search|who|how many|tell|what|check|directory|details|report)\b/i.test(lower);
+    const isAddIntent = /\b(add|create|new|hire|onboard|register|insert|save|make)\b/i.test(lower);
+    const isUpdateIntent = /\b(update|change|set|promote|edit|modify|raise|increase)\b/i.test(lower);
+    const isDeleteIntent = /\b(delete|remove|terminate|fire|drop)\b/i.test(lower);
+    const isReadIntent = /\b(list|show|get|all|view|fetch|display|find|search|who|how many|how much|tell|what|check|directory|details|report|which|highest|lowest|max|min|total|sum|average|avg)\b/i.test(lower);
 
     // 1. SELF-SERVICE PAYSLIP / MY SALARY
     if (
       hasAny('my salary', 'my payslip', 'my bonus', 'my pay') ||
-      (user.userType === 'EMPLOYEE' && hasAny('salary', 'payslip', 'bonus'))
+      (user.userType === 'EMPLOYEE' &&
+        hasAny('salary', 'payslip', 'bonus', 'payroll') &&
+        !hasAny('highest', 'lowest', 'all', 'everyone', 'total', 'company', 'calculate', 'other'))
     ) {
       if (user.userType === 'EMPLOYEE' || lower.includes('my ')) {
         actionName = 'get_my_payslip';
@@ -277,76 +429,98 @@ Rules:
       exec = await this.dispatchTool(actionName, {}, user, prompt);
     }
 
-    // 3. CALCULATE PAYROLL / SALARIES
-    if (
-      !exec &&
-      hasAny('calculate', 'run', 'generate', 'compute', 'process') &&
-      hasAny('payroll', 'salary', 'salaries', 'payslip')
-    ) {
+    // 3. ANALYTICAL QUESTIONS (highest/lowest/total/average salary, inventory value, department counts)
+    if (!exec && hasAny('highest', 'lowest', 'max', 'min', 'total', 'sum', 'average', 'avg', 'how much', 'which department')) {
+      const analytics = await this.answerAnalyticalQuestion(lower, user, prompt);
+      if (analytics) {
+        actionName = analytics.actionName;
+        exec = analytics.result;
+      }
+    }
+
+    // 4. UPDATE EMPLOYEE (e.g. "update Sarah salary to 95000", "promote Rahul to Tech Lead")
+    if (!exec && isUpdateIntent && (hasAny('employee', 'employees', 'salary', 'designation', 'role', 'department') || !hasAny('product', 'stock', 'inventory', 'invoice'))) {
+      const updArgs = this.parseUpdateEmployeeIntent(text, norm);
+      if (updArgs && (updArgs.salary !== undefined || updArgs.designation || updArgs.departmentName)) {
+        actionName = 'update_employee';
+        exec = await this.dispatchTool(actionName, updArgs, user, prompt);
+      }
+    }
+
+    // 5. DELETE EMPLOYEE (e.g. "remove employee John", "delete Bhuvaneshwaran")
+    if (!exec && isDeleteIntent && hasAny('employee', 'employees', 'staff')) {
+      const delMatch = norm.match(/(?:delete|remove|terminate|fire)\s+(?:employees?\s+)?([A-Za-z\s]+)/i);
+      if (delMatch && delMatch[1].trim()) {
+        actionName = 'delete_employee';
+        exec = await this.dispatchTool(actionName, { employeeIdentifier: delMatch[1].trim() }, user, prompt);
+      }
+    }
+
+    // 6. CALCULATE PAYROLL / SALARIES
+    if (!exec && hasAny('calculate', 'run', 'generate', 'compute', 'process') && hasAny('payroll', 'salary', 'salaries', 'payslip')) {
       actionName = 'calculate_payroll';
-      exec = await this.dispatchTool(actionName, this.parsePayrollIntent(text), user, prompt);
+      exec = await this.dispatchTool(actionName, this.parsePayrollIntent(norm), user, prompt);
     }
 
-    // 4. AWARD BONUS
-    if (
-      !exec &&
-      hasAny('bonus', 'incentive') &&
-      hasAny('give', 'award', 'add', 'grant', 'pay', 'create')
-    ) {
+    // 7. AWARD BONUS
+    if (!exec && hasAny('bonus', 'incentive') && hasAny('give', 'award', 'add', 'grant', 'pay', 'create')) {
       actionName = 'award_bonus';
-      exec = await this.dispatchTool(actionName, this.parseBonusIntent(text), user, prompt);
+      exec = await this.dispatchTool(actionName, this.parseBonusIntent(norm), user, prompt);
     }
 
-    // 5. CREATE EMPLOYEE
+    // 8. CREATE EMPLOYEE
     if (
       !exec &&
       isAddIntent &&
-      hasAny('employee', 'staff', 'worker', 'developer', 'engineer', 'manager', 'lead', 'hr', 'candidate') &&
+      hasAny('employee', 'employees', 'staff', 'worker', 'developer', 'engineer', 'manager', 'lead', 'hr', 'candidate') &&
       !isReadIntent
     ) {
       actionName = 'create_employee';
-      exec = await this.dispatchTool(actionName, this.parseEmployeeIntent(text), user, prompt);
+      exec = await this.dispatchTool(actionName, this.parseEmployeeIntent(norm), user, prompt);
     }
 
-    // 6. LIST / QUERY EMPLOYEES (Matches "list of employees", "employees", "show staff", "who works in engineering", etc.)
-    if (
-      !exec &&
-      hasAny('employee', 'employees', 'staff', 'team', 'directory', 'people', 'workers', 'personnel', 'headcount')
-    ) {
+    // 9. LIST DEPARTMENTS
+    if (!exec && hasAny('department') && !isAddIntent && !isUpdateIntent) {
+      actionName = 'list_departments';
+      exec = await this.dispatchTool(actionName, {}, user, prompt);
+    }
+
+    // 10. LIST / QUERY EMPLOYEES
+    if (!exec && hasAny('employee', 'employees', 'staff', 'team', 'directory', 'people', 'workers', 'personnel', 'headcount')) {
       actionName = 'list_employees';
-      exec = await this.dispatchTool(actionName, this.parseEmployeeSearchFilter(text), user, prompt);
+      exec = await this.dispatchTool(actionName, this.parseEmployeeSearchFilter(norm), user, prompt);
     }
 
-    // 7. LIST PAYROLL / SALARIES / BONUSES
+    // 11. LIST PAYROLL / SALARIES / BONUSES
     if (!exec && hasAny('payroll', 'payslip', 'payslips', 'salaries', 'salary', 'bonus', 'bonuses')) {
       actionName = 'list_payroll';
       exec = await this.dispatchTool(actionName, {}, user, prompt);
     }
 
-    // 8. TEAM ATTENDANCE SUMMARY
+    // 12. TEAM ATTENDANCE SUMMARY
     if (!exec && hasAny('attendance', 'checked in', 'present', 'absent', 'punch')) {
       actionName = 'get_attendance_summary';
       exec = await this.dispatchTool(actionName, {}, user, prompt);
     }
 
-    // 9. ADD PRODUCT TO INVENTORY
+    // 13. UPDATE STOCK (supports "sold 5 ThinkPad", "restock 20 ThinkPad", "stock in/out")
+    if (!exec && (hasAny('update stock', 'restock', 'stock in', 'stock out', 'adjust stock') || /\b(sold|sell|purchased|received)\s+\d+/i.test(lower))) {
+      actionName = 'update_stock';
+      exec = await this.dispatchTool(actionName, this.parseStockIntent(norm), user, prompt);
+    }
+
+    // 14. ADD PRODUCT TO INVENTORY
     if (
       !exec &&
       isAddIntent &&
-      (hasAny('product', 'item', 'inventory', 'stock') || (lower.startsWith('add ') && (lower.includes(' at ') || lower.includes(' each')))) &&
+      (hasAny('product', 'item', 'inventory', 'stock') || (lower.startsWith('add ') && (lower.includes(' at ') || lower.includes(' each') || lower.includes(' price')))) &&
       !isReadIntent
     ) {
       actionName = 'create_product';
-      exec = await this.dispatchTool(actionName, this.parseProductIntent(text), user, prompt);
+      exec = await this.dispatchTool(actionName, this.parseProductIntent(norm), user, prompt);
     }
 
-    // 10. UPDATE STOCK
-    if (!exec && hasAny('update stock', 'restock', 'stock in', 'stock out', 'adjust stock')) {
-      actionName = 'update_stock';
-      exec = await this.dispatchTool(actionName, this.parseStockIntent(text), user, prompt);
-    }
-
-    // 11. LIST / QUERY INVENTORY
+    // 15. LIST / QUERY INVENTORY
     if (!exec && hasAny('inventory', 'product', 'products', 'stock', 'warehouse', 'catalog', 'sku', 'low stock')) {
       actionName = 'list_inventory';
       exec = await this.dispatchTool(
@@ -357,40 +531,75 @@ Rules:
       );
     }
 
-    // 12. CREATE INVOICE
-    if (!exec && isAddIntent && hasAny('invoice', 'bill')) {
-      actionName = 'create_invoice';
-      exec = await this.dispatchTool(actionName, this.parseInvoiceIntent(text), user, prompt);
+    // 16. MARK INVOICE PAID
+    if (!exec && hasAny('mark', 'set', 'pay') && hasAny('invoice') && hasAny('paid')) {
+      const invMatch = norm.match(/(INV-[A-Za-z0-9-]+|[A-Za-z0-9]+)/i);
+      const custOrNum = norm.replace(/mark|set|invoice|as|paid|for/gi, '').trim() || (invMatch ? invMatch[1] : '');
+      actionName = 'mark_invoice_paid';
+      exec = await this.dispatchTool(actionName, { invoiceIdentifier: custOrNum }, user, prompt);
     }
 
-    // 13. LIST INVOICES
+    // 17. RECORD EXPENSE OR INCOME TRANSACTION
+    if (!exec && hasAny('expense', 'spent', 'paid rent', 'income', 'received payment') && /\d+/.test(lower)) {
+      const amtMatch = lower.match(/(\d+(?:\.\d{1,2})?)/);
+      const amount = amtMatch ? parseFloat(amtMatch[1]) : 0;
+      const type = hasAny('income', 'received') ? 'INCOME' : 'EXPENSE';
+      actionName = 'record_transaction';
+      exec = await this.dispatchTool(actionName, { type, amount, notes: text }, user, prompt);
+    }
+
+    // 18. CREATE INVOICE
+    if (!exec && (isAddIntent || lower.startsWith('bill ')) && hasAny('invoice', 'bill')) {
+      actionName = 'create_invoice';
+      exec = await this.dispatchTool(actionName, this.parseInvoiceIntent(norm), user, prompt);
+    }
+
+    // 19. LIST INVOICES
     if (!exec && hasAny('invoice', 'invoices', 'revenue', 'billing', 'sales')) {
       actionName = 'list_invoices';
       exec = await this.dispatchTool(actionName, {}, user, prompt);
     }
 
-    // 14. ERP METRICS / OVERVIEW / DEPARTMENTS
-    if (!exec && hasAny('overview', 'metrics', 'summary', 'dashboard', 'report', 'stats', 'status', 'department')) {
+    // 20. ERP METRICS / OVERVIEW
+    if (!exec && hasAny('overview', 'metrics', 'summary', 'dashboard', 'report', 'stats', 'status', 'everything', 'all data')) {
       actionName = 'get_erp_metrics';
       exec = await this.dispatchTool(actionName, {}, user, prompt);
     }
 
-    // 15. COMMA-SEPARATED CANDIDATE / EMPLOYEE ENTRY (e.g. "bhuvaneshwaran , b.e - mech , 05/02/2005 , anthiyur ,")
+    // 21. COMMA-SEPARATED CANDIDATE / PRODUCT ENTRY
     if (!exec && text.includes(',') && text.split(',').filter((p) => p.trim().length > 0).length >= 2) {
-      const parsedProfile = this.parseCommaSeparatedCandidate(text);
-      if (parsedProfile) {
-        actionName = 'create_employee';
-        exec = await this.dispatchTool(actionName, parsedProfile, user, prompt);
+      if (hasAny('price', 'qty', 'quantity', 'sku', 'pcs', 'stock')) {
+        const prod = this.parseShorthandProduct(text);
+        if (prod) {
+          actionName = 'create_product';
+          exec = await this.dispatchTool(actionName, prod, user, prompt);
+        }
+      } else {
+        const parsedProfile = this.parseCommaSeparatedCandidate(text);
+        if (parsedProfile) {
+          actionName = 'create_employee';
+          exec = await this.dispatchTool(actionName, parsedProfile, user, prompt);
+        }
       }
     }
 
-    // 16. SMART DATABASE KEYWORD SEARCH FALLBACK (e.g. "Sarah Jenkins", "Bhuvaneshwaran", "ThinkPad", "Acme")
+    // 22. SMART DATABASE KEYWORD SEARCH FALLBACK
     if (!exec && text.length >= 2) {
-      const dbAnswer = await this.smartSearchAcrossTenantDb(text, user);
+      const dbAnswer = await this.smartSearchAcrossTenantDb(norm, user);
       if (dbAnswer) {
         actionName = dbAnswer.actionName;
         exec = dbAnswer.result;
       }
+    }
+
+    // 23. CONVERSATIONAL GREETING / CAPABILITY SUMMARY
+    if (!exec && /^(hi|hello|hey|good morning|good afternoon|good evening|help|what can you do)/i.test(lower)) {
+      return {
+        reply: this.buildCapabilitiesHelp(user),
+        conversationId,
+        provider: 'heuristic-engine',
+        securityContext: { tenantId: user.tenantId, role: user.userType },
+      };
     }
 
     if (exec) {
@@ -410,28 +619,116 @@ Rules:
       };
     }
 
-    const isEmployee = user.userType === 'EMPLOYEE';
     return {
-      reply: isEmployee
-        ? `👋 **Hello ${user.username}!** (Role: \`EMPLOYEE\` | Strictly scoped to your own data)
-You can ask me:
-- 💰 *"Show my payslip and salary breakdown"*
-- 📱 *"Check my attendance status for today"*`
-        : `👋 **Hello ${user.username}!** (Role: \`${user.userType}\` | Tenant Isolated)
-I didn't match a specific record for *"${text}"*. You can ask things like:
-- 👥 *"List of employees"* or *"Search Sarah Jenkins"*
-- 💰 *"Calculate monthly payroll"* or *"Give 15% bonus to Rahul"*
-- 📦 *"Show inventory"* or *"Add 40 Dell Monitors at $350 each"*
-- 🧾 *"List invoices"* or *"Give ERP summary metrics"*`,
+      reply: `🤔 I checked your organization's database for *"${text}"*, and no matching employee, product, or invoice was found yet.\n\n${this.buildCapabilitiesHelp(user)}`,
       conversationId,
       provider: 'heuristic-engine',
       securityContext: { tenantId: user.tenantId, role: user.userType },
     };
   }
 
+  private buildCapabilitiesHelp(user: JwtPayload): string {
+    if (user.userType === 'EMPLOYEE') {
+      return `👋 **Hello ${user.username}!** (Role: \`EMPLOYEE\` | Strictly scoped to your own records)
+Try asking:
+- 💰 *"Show my payslip and bonus breakdown"*
+- 📱 *"Check my attendance status for today"*`;
+    }
+    return `👋 **Ready to help, ${user.username}!** (Role: \`${user.userType}\` | Tenant Isolated)
+You can ask or enter anything in plain language:
+- 👥 **HR**: *"List of employees"*, *"Who gets the highest salary?"*, *"Update Sarah salary to 95000"*, *"Add employee Priya as HR Lead with 75000 salary"*
+- 💰 **Payroll**: *"Calculate monthly payroll"*, *"Give 15% bonus to Rahul Sharma"*
+- 📦 **Inventory**: *"Show inventory"*, *"Add 40 Dell Monitors at $350 each"*, *"Sold 5 ThinkPad"*
+- 🧾 **Finance**: *"List invoices"*, *"Create invoice for Acme Corp for $4500"*, *"Mark INV-101 paid"*
+- 📊 **Overview**: *"Give ERP summary metrics"*`;
+  }
+
   /**
-   * Smart DB search when user types an arbitrary name, SKU, customer, or question
+   * Answers aggregate/analytical questions directly from live tenant DB (RBAC-checked)
    */
+  private async answerAnalyticalQuestion(lower: string, user: JwtPayload, rawPrompt: string) {
+    // Salary analytics
+    if (lower.includes('salary') || lower.includes('salaries') || lower.includes('paid') || lower.includes('earns')) {
+      if (!this.isToolAuthorized('list_employees', user)) {
+        return {
+          actionName: 'list_employees',
+          result: await this.dispatchTool('list_employees', {}, user, rawPrompt),
+        };
+      }
+      const emps = await this.hrService.getEmployees(user.tenantId);
+      if (!emps.length) {
+        return { actionName: 'list_employees', result: { entity: 'Employee', summary: 'No employees yet', data: [], userMessage: 'ℹ️ No employees found in your database yet.' } };
+      }
+      const sorted = [...emps].sort((a: any, b: any) => Number(b.salary) - Number(a.salary));
+      const total = emps.reduce((s: number, e: any) => s + Number(e.salary || 0), 0);
+      const avg = total / emps.length;
+      const top = sorted[0];
+      const low = sorted[sorted.length - 1];
+
+      if (lower.includes('highest') || lower.includes('max') || lower.includes('top')) {
+        return {
+          actionName: 'list_employees',
+          result: {
+            entity: 'Employee',
+            summary: `Highest paid: ${top.firstName} ${top.lastName}`,
+            data: top,
+            userMessage: `🏆 **Highest Paid Employee:**\n- **${top.firstName} ${top.lastName}** (\`${top.employeeCode}\`) — ${top.designation} (${top.department?.name || 'General'})\n- **Monthly Salary**: **₹${Number(top.salary).toLocaleString('en-IN')}**`,
+          },
+        };
+      }
+      if (lower.includes('lowest') || lower.includes('min')) {
+        return {
+          actionName: 'list_employees',
+          result: {
+            entity: 'Employee',
+            summary: `Lowest paid: ${low.firstName} ${low.lastName}`,
+            data: low,
+            userMessage: `📊 **Lowest Base Salary Employee:**\n- **${low.firstName} ${low.lastName}** (\`${low.employeeCode}\`) — ${low.designation}\n- **Monthly Salary**: **₹${Number(low.salary).toLocaleString('en-IN')}**`,
+          },
+        };
+      }
+      return {
+        actionName: 'list_employees',
+        result: {
+          entity: 'Employee',
+          summary: `Salary analytics (${emps.length} staff)`,
+          data: { count: emps.length, totalMonthlySalary: total, averageSalary: avg },
+          userMessage: `💰 **Organization Salary Summary (${emps.length} Employees):**\n- **Total Monthly Salary Commitment**: **₹${total.toLocaleString('en-IN')}**\n- **Average Monthly Salary**: **₹${Math.round(avg).toLocaleString('en-IN')}**\n- **Highest**: ${top.firstName} ${top.lastName} (₹${Number(top.salary).toLocaleString('en-IN')})`,
+        },
+      };
+    }
+
+    // Inventory valuation
+    if (lower.includes('inventory') || lower.includes('stock') || lower.includes('product')) {
+      if (!this.isToolAuthorized('list_inventory', user)) {
+        return { actionName: 'list_inventory', result: await this.dispatchTool('list_inventory', {}, user, rawPrompt) };
+      }
+      const prods = await this.inventoryService.getProducts(user.tenantId);
+      const totalUnits = prods.reduce((s: number, p: any) => s + Number(p.quantity || 0), 0);
+      const totalValue = prods.reduce((s: number, p: any) => s + Number(p.quantity || 0) * Number(p.unitPrice || 0), 0);
+      const lowCount = prods.filter((p: any) => p.status === 'LOW_STOCK' || p.status === 'OUT_OF_STOCK').length;
+      return {
+        actionName: 'list_inventory',
+        result: {
+          entity: 'Product',
+          summary: `Inventory valuation: $${totalValue.toFixed(2)}`,
+          data: { items: prods.length, totalUnits, totalValue, lowCount },
+          userMessage: `📦 **Inventory Valuation Summary:**\n- **Catalog Items**: ${prods.length}\n- **Total Units in Stock**: **${totalUnits}**\n- **Total Retail Stock Value**: **$${totalValue.toLocaleString('en-US', { minimumFractionDigits: 2 })}**\n- **Low Stock Alerts**: ${lowCount}`,
+        },
+      };
+    }
+
+    // Employee count / department counts
+    if (lower.includes('employee') || lower.includes('department') || lower.includes('staff')) {
+      return {
+        actionName: 'list_employees',
+        result: await this.dispatchTool('list_employees', {}, user, rawPrompt),
+      };
+    }
+
+    return null;
+  }
+
   private async smartSearchAcrossTenantDb(
     query: string,
     user: JwtPayload,
@@ -440,14 +737,14 @@ I didn't match a specific record for *"${text}"*. You can ask things like:
       .toLowerCase()
       .replace(/[^a-z0-9\s]/g, ' ')
       .split(/\s+/)
-      .filter((w) => w.length >= 3 && !['the', 'and', 'for', 'with', 'from', 'who', 'what', 'show', 'give', 'tell', 'about', 'find', 'list', 'details'].includes(w));
+      .filter((w) => w.length >= 3 && !['the', 'and', 'for', 'with', 'from', 'who', 'what', 'show', 'give', 'tell', 'about', 'find', 'list', 'details', 'check', 'get'].includes(w));
 
     if (tokens.length === 0) return null;
 
     if (this.isToolAuthorized('list_employees', user)) {
       const emps = await this.hrService.getEmployees(user.tenantId);
       const matchedEmps = emps.filter((e: any) => {
-        const hay = `${e.firstName} ${e.lastName} ${e.email} ${e.designation} ${e.department?.name || ''} ${e.employeeCode} ${e.resumeSummary || ''}`.toLowerCase();
+        const hay = `${e.firstName} ${e.lastName} ${e.email} ${e.designation} ${e.department?.name || ''} ${e.employeeCode} ${e.resumeSummary || ''} ${e.address || ''}`.toLowerCase();
         return tokens.some((t) => hay.includes(t));
       });
       if (matchedEmps.length > 0) {
@@ -514,9 +811,10 @@ I didn't match a specific record for *"${text}"*. You can ask things like:
     return null;
   }
 
-  /**
-   * Role-Based Tool Dispatcher — strictly enforces BOTH tenantId & RBAC permissions!
-   */
+  // ============================================================================
+  // ROLE-BASED TOOL DISPATCHER
+  // ============================================================================
+
   private async dispatchTool(name: string, args: any, user: JwtPayload, prompt: string): Promise<any> {
     if (!this.isToolAuthorized(name, user)) {
       const reqPerms = AI_TOOL_PERMISSIONS[name] || [];
@@ -535,7 +833,6 @@ Your data remains strictly protected and isolated within your organization.`,
 
     switch (name) {
       case 'create_employee': {
-        // Avoid accidental duplicate creation when exact same person + designation already exists
         const existingEmps = await this.hrService.getEmployees(tenantId);
         const targetFull = `${args.firstName || ''} ${args.lastName || ''}`.trim().toLowerCase();
         const duplicate = existingEmps.find(
@@ -573,6 +870,40 @@ Your data remains strictly protected and isolated within your organization.`,
         };
       }
 
+      case 'update_employee': {
+        const updated = await this.hrService.updateEmployee(tenantId, args.employeeIdentifier, args);
+        if (!updated) {
+          return { entity: 'Employee', summary: 'Employee not found', userMessage: `⚠️ Could not find an employee matching "${args.employeeIdentifier}" in your organization.` };
+        }
+        await this.logAiAction(user, 'UPDATE_EMPLOYEE', 'Employee', updated.id, prompt, updated, 'SUCCESS');
+        return {
+          entity: 'Employee',
+          entityId: updated.id,
+          summary: `Updated ${updated.firstName} ${updated.lastName}`,
+          data: updated,
+          userMessage: `✅ **Employee Record Updated:**
+- **Name**: ${updated.firstName} ${updated.lastName} (\`${updated.employeeCode}\`)
+- **Designation**: ${updated.designation}
+- **Department**: ${updated.department?.name || 'General'}
+- **Salary**: ₹${Number(updated.salary).toLocaleString('en-IN')}`,
+        };
+      }
+
+      case 'delete_employee': {
+        const removed = await this.hrService.deleteEmployee(tenantId, args.employeeIdentifier);
+        if (!removed) {
+          return { entity: 'Employee', summary: 'Employee not found', userMessage: `⚠️ Could not find an employee matching "${args.employeeIdentifier}".` };
+        }
+        await this.logAiAction(user, 'DELETE_EMPLOYEE', 'Employee', removed.id, prompt, { deleted: removed.employeeCode }, 'SUCCESS');
+        return {
+          entity: 'Employee',
+          entityId: removed.id,
+          summary: `Removed ${removed.firstName} ${removed.lastName}`,
+          data: removed,
+          userMessage: `🗑️ **Employee Removed from HR Directory:** ${removed.firstName} ${removed.lastName} (\`${removed.employeeCode}\`).`,
+        };
+      }
+
       case 'list_employees': {
         let emps = await this.hrService.getEmployees(tenantId);
         if (args.departmentName) {
@@ -597,6 +928,18 @@ Your data remains strictly protected and isolated within your organization.`,
           summary: `Listed ${emps.length} employees`,
           data: emps,
           userMessage: `👥 **Organization HR Directory (${emps.length} Employees):**\n\n${lines.join('\n')}`,
+        };
+      }
+
+      case 'list_departments': {
+        const depts = await this.hrService.getDepartments(tenantId);
+        if (!depts.length) return { entity: 'Department', summary: 'No departments', data: [], userMessage: 'ℹ️ No departments registered yet.' };
+        const lines = depts.map((d: any) => `- **${d.name}** (\`${d.code}\`) — ${d._count?.employees ?? 0} employees`);
+        return {
+          entity: 'Department',
+          summary: `Listed ${depts.length} departments`,
+          data: depts,
+          userMessage: `🏢 **Departments (${depts.length}):**\n\n${lines.join('\n')}`,
         };
       }
 
@@ -788,6 +1131,33 @@ ${lines.join('\n')}`,
         };
       }
 
+      case 'mark_invoice_paid': {
+        const updated = await this.financeService.markInvoicePaid(tenantId, args.invoiceIdentifier);
+        if (!updated) {
+          return { entity: 'Invoice', summary: 'Invoice not found', userMessage: `⚠️ Could not find invoice matching "${args.invoiceIdentifier}".` };
+        }
+        await this.logAiAction(user, 'MARK_INVOICE_PAID', 'Invoice', updated.id || null, prompt, updated, 'SUCCESS');
+        return {
+          entity: 'Invoice',
+          entityId: updated.id,
+          summary: `Marked ${updated.invoiceNumber} as PAID`,
+          data: updated,
+          userMessage: `✅ **Invoice Marked as PAID:** \`${updated.invoiceNumber}\` (${updated.customer?.name || 'Client'})`,
+        };
+      }
+
+      case 'record_transaction': {
+        const tx = await this.financeService.recordTransaction(tenantId, args);
+        await this.logAiAction(user, 'RECORD_TRANSACTION', 'Transaction', tx.id, prompt, tx, 'SUCCESS');
+        return {
+          entity: 'Transaction',
+          entityId: tx.id,
+          summary: `Recorded ${tx.type} of $${Number(tx.amount).toFixed(2)}`,
+          data: tx,
+          userMessage: `💵 **${tx.type} Transaction Recorded:** **$${Number(tx.amount).toFixed(2)}** (${tx.category || 'GENERAL'}) — ${tx.notes || ''}`,
+        };
+      }
+
       case 'list_invoices': {
         const invs = await this.financeService.getInvoices(tenantId);
         if (!invs.length) return { entity: 'Invoice', summary: 'No invoices', data: [], userMessage: '🧾 No invoices found for your tenant.' };
@@ -819,7 +1189,7 @@ ${lines.join('\n')}`,
   }
 
   // ============================================================================
-  // INTENT PARSERS
+  // FLEXIBLE INTENT PARSERS
   // ============================================================================
 
   private parseEmployeeSearchFilter(text: string): { departmentName?: string } {
@@ -831,6 +1201,24 @@ ${lines.join('\n')}`,
       }
     }
     return {};
+  }
+
+  private parseUpdateEmployeeIntent(raw: string, norm: string): any | null {
+    const salaryMatch = norm.match(/(?:salary|to)\s*(?:₹|\$|rs\.?)?\s*(\d{4,8})/i);
+    const salary = salaryMatch ? parseInt(salaryMatch[1], 10) : undefined;
+
+    const roleMatch = norm.match(/(?:to|designation|role)\s+([A-Za-z\s]+?)(?:\s+in|\s+with|\s+salary|$)/i);
+    const designation = roleMatch && !/^\d+$/.test(roleMatch[1].trim()) ? roleMatch[1].trim() : undefined;
+
+    const cleanName = norm
+      .replace(/\b(update|change|set|promote|edit|modify|raise|increase|employees?|salary|designation|role|department|to|of|for|in)\b/gi, ' ')
+      .replace(/[₹$,0-9]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+    const employeeIdentifier = cleanName || raw.split(/\s+/)[1] || '';
+    if (!employeeIdentifier) return null;
+    return { employeeIdentifier, salary, designation };
   }
 
   private parsePayrollIntent(text: string) {
@@ -862,8 +1250,8 @@ ${lines.join('\n')}`,
   }
 
   private parseEmployeeIntent(text: string): any {
-    let firstName = 'John';
-    let lastName = 'Doe';
+    let firstName = 'Employee';
+    let lastName = '';
     let designation = 'Staff Specialist';
     let departmentName = 'General';
     let salary = 50000;
@@ -871,7 +1259,7 @@ ${lines.join('\n')}`,
     const salaryMatch = text.match(/(?:salary|package|pay|of)?\s*(?:₹|\$|rs\.?)?\s*(\d{4,8})/i);
     if (salaryMatch) salary = parseInt(salaryMatch[1], 10);
 
-    const nameMatch = text.match(/(?:employee|staff|hire|onboard)\s+([A-Za-z]+)(?:\s+([A-Za-z]+))?/i);
+    const nameMatch = text.match(/(?:employee|employees|staff|hire|onboard)\s+([A-Za-z]+)(?:\s+([A-Za-z]+))?/i);
     if (nameMatch) {
       firstName = nameMatch[1];
       if (nameMatch[2] && !['as', 'in', 'with', 'to', 'for'].includes(nameMatch[2].toLowerCase())) {
@@ -935,14 +1323,32 @@ ${lines.join('\n')}`,
     };
   }
 
+  private parseShorthandProduct(text: string): any | null {
+    const parts = text.split(',').map((p) => p.trim()).filter(Boolean);
+    if (!parts.length) return null;
+    const name = parts[0];
+    let unitPrice = 100;
+    let quantity = 10;
+    for (const p of parts.slice(1)) {
+      const priceM = p.match(/(?:price|rate|cost)?\s*(?:\$|₹)?\s*(\d+(?:\.\d{1,2})?)/i);
+      const qtyM = p.match(/(?:qty|quantity|stock)?\s*(\d+)/i);
+      if (p.toLowerCase().includes('price') && priceM) unitPrice = parseFloat(priceM[1]);
+      else if ((p.toLowerCase().includes('qty') || p.toLowerCase().includes('stock')) && qtyM) quantity = parseInt(qtyM[1], 10);
+    }
+    return { name, unitPrice, quantity, categoryName: 'General' };
+  }
+
   private parseProductIntent(text: string): any {
     let name = 'New Product';
     let quantity = 10;
     let unitPrice = 100;
-    const qtyMatch = text.match(/(?:add|create)\s+(\d+)\s+([A-Za-z0-9\s]+?)(?:\s+to|\s+at|\s+in|$)/i);
+    const qtyMatch = text.match(/(?:add|create|new)\s+(\d+)\s+([A-Za-z0-9\s]+?)(?:\s+to|\s+at|\s+in|\s+price|$)/i);
     if (qtyMatch) {
       quantity = parseInt(qtyMatch[1], 10);
       name = qtyMatch[2].trim();
+    } else {
+      const nameOnly = text.replace(/\b(add|create|new|product|item|to|inventory|stock)\b/gi, '').replace(/(?:at|price|for)\s*(?:\$|₹)?\s*\d+(?:\.\d{2})?/gi, '').trim();
+      if (nameOnly) name = nameOnly;
     }
     const priceMatch = text.match(/(?:at|for|price)\s*(?:\$|₹|rs\.?)?\s*(\d+(?:\.\d{2})?)/i);
     if (priceMatch) unitPrice = parseFloat(priceMatch[1]);
@@ -952,14 +1358,21 @@ ${lines.join('\n')}`,
   private parseStockIntent(text: string): any {
     const qtyMatch = text.match(/(\d+)/);
     const qty = qtyMatch ? parseInt(qtyMatch[1], 10) : 10;
-    const type = text.toLowerCase().includes('out') || text.toLowerCase().includes('remove') ? 'OUT' : 'IN';
-    return { productIdentifier: text.replace(/update|stock|in|out|by|\d+/gi, '').trim() || 'ThinkPad', quantityChange: qty, type };
+    const lower = text.toLowerCase();
+    const type = lower.includes('out') || lower.includes('remove') || lower.includes('sold') || lower.includes('sell') ? 'OUT' : 'IN';
+    const productIdentifier =
+      text
+        .replace(/\b(update|stock|in|out|by|restock|adjust|sold|sell|purchased|received|units?|for)\b/gi, ' ')
+        .replace(/\d+/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim() || 'ThinkPad';
+    return { productIdentifier, quantityChange: qty, type };
   }
 
   private parseInvoiceIntent(text: string): any {
-    const forMatch = text.match(/for\s+([A-Za-z0-9\s]+?)(?:\s+for|\s+amount|\s+of|$)/i);
+    const forMatch = text.match(/(?:for|to|bill)\s+([A-Za-z0-9\s]+?)(?:\s+for|\s+amount|\s+of|\s+\$|\s+\d|$)/i);
     const customerName = forMatch ? forMatch[1].trim() : 'Client Partner';
-    const amtMatch = text.match(/(?:amount|of|for)\s*(?:\$|₹)?\s*(\d+(?:\.\d{2})?)/i);
+    const amtMatch = text.match(/(?:amount|of|for|\$)?\s*(?:\$|₹)?\s*(\d{2,9}(?:\.\d{2})?)/i);
     const amount = amtMatch ? parseFloat(amtMatch[1]) : 1200;
     return { customerName, items: [{ description: 'Enterprise Software & Services', quantity: 1, unitPrice: amount }] };
   }
@@ -981,6 +1394,20 @@ ${lines.join('\n')}`,
       return created.id;
     } catch {
       return convId || `conv-${Date.now()}`;
+    }
+  }
+
+  private async getRecentMessages(conversationId: string): Promise<Array<{ role: string; content: string }>> {
+    if (!this.prisma.isConnected || conversationId.startsWith('conv-')) return [];
+    try {
+      const msgs = await this.prisma.aiMessage.findMany({
+        where: { conversationId },
+        orderBy: { createdAt: 'desc' },
+        take: 6,
+      });
+      return msgs.reverse().map((m) => ({ role: m.role, content: m.content }));
+    } catch {
+      return [];
     }
   }
 
@@ -1057,8 +1484,13 @@ ${lines.join('\n')}`,
   async getConfig(user: JwtPayload) {
     const allowedTools = this.getAllowedToolsForUser(user).map((t) => t.name);
     return {
-      activeProvider: this.geminiApiKey ? 'Google Gemini (gemini-2.0-flash)' : 'Smart Role-Aware DB Engine',
+      activeProvider: this.geminiApiKey
+        ? 'Google Gemini (gemini-2.0-flash)'
+        : this.groqApiKey
+        ? 'Groq Cloud (Llama 3.3 70B)'
+        : 'Universal Role-Aware DB Engine',
       geminiConfigured: !!this.geminiApiKey,
+      groqConfigured: !!this.groqApiKey,
       tenantId: user.tenantId,
       userRole: user.userType,
       allowedAiTools: allowedTools,

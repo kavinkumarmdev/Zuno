@@ -22,6 +22,32 @@ export const ERP_TOOL_DECLARATIONS = [
     },
   },
   {
+    name: 'update_employee',
+    description: 'Update an existing employee salary, designation, department, phone, or status.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        employeeIdentifier: { type: 'STRING', description: 'Employee name, email, or employee code' },
+        salary: { type: 'NUMBER', description: 'Updated monthly salary' },
+        designation: { type: 'STRING', description: 'Updated role or designation' },
+        departmentName: { type: 'STRING', description: 'Updated department name' },
+        status: { type: 'STRING', description: 'ACTIVE, ON_LEAVE, or TERMINATED' },
+      },
+      required: ['employeeIdentifier'],
+    },
+  },
+  {
+    name: 'delete_employee',
+    description: 'Remove or delete an employee record from the HR directory.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        employeeIdentifier: { type: 'STRING', description: 'Employee name, email, or employee code' },
+      },
+      required: ['employeeIdentifier'],
+    },
+  },
+  {
     name: 'list_employees',
     description: 'Retrieve employee directory and salaries for the current organization.',
     parameters: {
@@ -30,6 +56,14 @@ export const ERP_TOOL_DECLARATIONS = [
         departmentName: { type: 'STRING', description: 'Optional department filter' },
         search: { type: 'STRING', description: 'Optional search string' },
       },
+    },
+  },
+  {
+    name: 'list_departments',
+    description: 'List all departments and employee counts for the current organization.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {},
     },
   },
   {
@@ -160,6 +194,31 @@ export const ERP_TOOL_DECLARATIONS = [
         notes: { type: 'STRING' },
       },
       required: ['customerName'],
+    },
+  },
+  {
+    name: 'mark_invoice_paid',
+    description: 'Mark an existing invoice as PAID by invoice number or customer name.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        invoiceIdentifier: { type: 'STRING', description: 'Invoice number (e.g. INV-12345) or customer name' },
+      },
+      required: ['invoiceIdentifier'],
+    },
+  },
+  {
+    name: 'record_transaction',
+    description: 'Record an accounting INCOME or EXPENSE transaction.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        type: { type: 'STRING', description: 'INCOME or EXPENSE' },
+        amount: { type: 'NUMBER', description: 'Transaction amount' },
+        category: { type: 'STRING', description: 'Category e.g. Office Rent, Utilities, Sales' },
+        notes: { type: 'STRING', description: 'Description or notes' },
+      },
+      required: ['type', 'amount'],
     },
   },
   {

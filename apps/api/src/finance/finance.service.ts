@@ -87,4 +87,46 @@ export class FinanceService {
       return { totalRevenue: 0, pendingInvoices: 0, paidInvoices: 0, activeEmployees: 0, catalogItems: 0 };
     }
   }
+
+  async markInvoicePaid(tenantId: string, invoiceIdentifier: string): Promise<any> {
+    if (!this.prisma.isConnected) {
+      return { id: `inv-${Date.now()}`, invoiceNumber: invoiceIdentifier, status: 'PAID', customer: { name: 'Client' }, updated: true };
+    }
+    const ident = (invoiceIdentifier || '').trim();
+    const inv = await this.prisma.invoice.findFirst({
+      where: {
+        tenantId,
+        OR: [
+          { invoiceNumber: { equals: ident, mode: 'insensitive' } },
+          { customer: { name: { contains: ident, mode: 'insensitive' } } },
+        ],
+      },
+      include: { customer: true },
+    });
+    if (!inv) return null;
+
+    return this.prisma.invoice.update({
+      where: { id: inv.id },
+      data: { status: 'PAID' },
+      include: { customer: true },
+    });
+  }
+
+  async recordTransaction(
+    tenantId: string,
+    data: { type: 'INCOME' | 'EXPENSE'; amount: number; category?: string; notes?: string },
+  ) {
+    if (!this.prisma.isConnected) {
+      return { id: `tx-${Date.now()}`, tenantId, ...data, createdAt: new Date() };
+    }
+    return this.prisma.transaction.create({
+      data: {
+        tenantId,
+        type: data.type,
+        amount: Number(data.amount),
+        category: data.category || 'GENERAL',
+        notes: data.notes || null,
+      },
+    });
+  }
 }
