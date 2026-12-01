@@ -28,6 +28,44 @@ interface Message {
   timestamp: Date;
 }
 
+function renderInlineMarkdown(text: string, isUser: boolean): React.ReactNode[] {
+  const parts = text.split(/(\*\*[^*]+\*\*|`[^`]+`|\*[^*]+\*)/g);
+  return parts.map((part, idx) => {
+    if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
+      return (
+        <strong
+          key={idx}
+          className={isUser ? 'font-bold text-white' : 'font-semibold text-slate-950 dark:text-white'}
+        >
+          {part.slice(2, -2)}
+        </strong>
+      );
+    }
+    if (part.startsWith('`') && part.endsWith('`') && part.length > 2) {
+      return (
+        <code
+          key={idx}
+          className={
+            isUser
+              ? 'px-1.5 py-0.5 rounded bg-white/20 font-mono text-[11px] text-white'
+              : 'px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 font-mono text-[11px] text-indigo-600 dark:text-indigo-300'
+          }
+        >
+          {part.slice(1, -1)}
+        </code>
+      );
+    }
+    if (part.startsWith('*') && part.endsWith('*') && part.length > 2) {
+      return (
+        <em key={idx} className="italic">
+          {part.slice(1, -1)}
+        </em>
+      );
+    }
+    return <React.Fragment key={idx}>{part}</React.Fragment>;
+  });
+}
+
 export const AiCopilotPage: React.FC = () => {
   const { user, tenant } = useAuth();
   const userRole = (user?.userType || 'OWNER').toUpperCase();
@@ -180,16 +218,18 @@ Try asking me:
                   : 'bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 text-slate-800 dark:text-slate-200 rounded-tl-none'
               }`}
             >
-              <div className="text-sm whitespace-pre-wrap leading-relaxed space-y-2">
+              <div className="text-sm whitespace-pre-wrap leading-relaxed space-y-1.5">
                 {m.content.split('\n').map((line, i) => {
-                  if (line.startsWith('- ')) {
+                  const trimmed = line.trim();
+                  if (!trimmed) return <div key={i} className="h-1" />;
+                  if (trimmed.startsWith('- ') || trimmed.startsWith('* ')) {
                     return (
-                      <p key={i} className="pl-3 border-l-2 border-indigo-400/50 py-0.5 text-xs sm:text-sm">
-                        {line.replace(/^-\s*/, '')}
-                      </p>
+                      <div key={i} className="pl-3 border-l-2 border-indigo-400/50 py-0.5 text-xs sm:text-sm">
+                        {renderInlineMarkdown(trimmed.replace(/^[-*]\s*/, ''), m.role === 'user')}
+                      </div>
                     );
                   }
-                  return <p key={i}>{line}</p>;
+                  return <p key={i}>{renderInlineMarkdown(line, m.role === 'user')}</p>;
                 })}
               </div>
 
